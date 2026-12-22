@@ -26,14 +26,19 @@ def _client(api_key: str | None = None):
 
 def _call_with_fallback(client, primary_model: str, fallback_model: str, call_fn):
     try:
-        return _with_retry(lambda: call_fn(primary_model))
+        return _with_retry(lambda: call_fn(primary_model), attempts=2)
     except Exception as exc:
         msg = str(exc).lower()
         if fallback_model and fallback_model != primary_model and any(
-            k in msg for k in ("404", "not_found", "no longer available", "429", "quota", "resource_exhausted")
+            k in msg
+            for k in (
+                "404", "not_found", "no longer available",
+                "429", "quota", "resource_exhausted",
+                "503", "unavailable", "high demand", "overloaded",
+            )
         ):
             log.warning("Model %s failed (%s); falling back to %s", primary_model, exc, fallback_model)
-            return _with_retry(lambda: call_fn(fallback_model))
+            return _with_retry(lambda: call_fn(fallback_model), attempts=3)
         raise
 
 
