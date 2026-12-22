@@ -69,8 +69,8 @@ def set_gemini_key(
     db: Session = Depends(get_db),
 ):
     key = body.key.strip()
-    if not key.startswith("AIza"):
-        raise HTTPException(status_code=422, detail="Enter a valid Gemini API key (starts with AIza)")
+    if not (key.startswith("AIza") or key.startswith("AQ.")) or any(c.isspace() for c in key):
+        raise HTTPException(status_code=422, detail="Enter a valid Gemini API key (starts with AIza or AQ.)")
     user.gemini_key_encrypted = encrypt_secret(key)
     db.commit()
     db.refresh(user)

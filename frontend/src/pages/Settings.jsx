@@ -204,7 +204,7 @@ export default function Settings() {
           <input
             type="password"
             className="input flex-1 font-mono text-[12.5px]"
-            placeholder={user?.has_gemini_key ? 'Enter a new Gemini key to replace existing…' : 'AIza…'}
+            placeholder={user?.has_gemini_key ? 'Enter a new Gemini key to replace existing…' : 'AIza… or AQ.…'}
             value={geminiKey}
             onChange={(e) => setGeminiKeyInput(e.target.value)}
             required
