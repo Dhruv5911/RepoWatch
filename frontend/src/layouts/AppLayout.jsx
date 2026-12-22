@@ -9,11 +9,13 @@ import {
   LogOut,
   Menu,
   Plus,
+  Search,
   Settings as SettingsIcon,
   ShieldAlert,
   X,
 } from 'lucide-react'
 import Logo, { LogoMark } from '../components/Logo'
+import CommandPalette from '../components/CommandPalette'
 import { useAuth } from '../context/AuthContext'
 import { useHealth } from '../hooks/useAsync'
 
@@ -114,10 +116,22 @@ export default function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
 
   useEffect(() => {
     setMobileOpen(false)
   }, [location.pathname])
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const onLogout = async () => {
     await logout()
@@ -209,6 +223,19 @@ export default function AppLayout() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="hidden md:inline-flex items-center gap-2 h-8 px-3 rounded-full border border-white/10 bg-[#0A0A0C] hover:border-white/20 text-[12px] text-fg-3 hover:text-fg-2 transition-colors"
+            aria-label="Open command palette"
+          >
+            <Search size={13} />
+            <span>Search…</span>
+            <kbd className="ml-1 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[10.5px] font-mono text-fg-2">
+              ⌘K
+            </kbd>
+          </button>
+
           <div className="hidden sm:block">
             <HealthPill />
           </div>
@@ -242,20 +269,19 @@ export default function AppLayout() {
 
       <div className="flex-1 flex">
         {/* Left Compact Icon Rail (Desktop) */}
-        <aside className="hidden lg:flex lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] flex-col justify-between w-[68px] shrink-0 py-4 items-center">
-          <div className="flex flex-col items-center gap-2 p-1.5 rounded-2xl border border-white/[0.08] bg-[#0A0A0C]/90">
+        <aside className="hidden lg:flex lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] flex-col justify-between w-[68px] shrink-0 py-4 items-center z-20">
+          <div className="flex flex-col items-center gap-2 p-1.5 rounded-2xl border border-white/[0.08] bg-[#0A0A0C]/90 backdrop-blur-xl">
             {RAIL_ITEMS.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={end}
-                title={label}
                 aria-label={label}
                 className={({ isActive }) =>
-                  `relative grid place-items-center size-10 rounded-xl transition-colors duration-150 ${
+                  `group relative grid place-items-center size-10 rounded-xl macos-dock-item ${
                     isActive
                       ? 'bg-accent text-[#020202]'
-                      : 'text-fg-3 hover:text-fg hover:bg-white/[0.05]'
+                      : 'text-fg-3 hover:text-fg hover:bg-white/[0.07]'
                   }`
                 }
               >
@@ -268,24 +294,35 @@ export default function AppLayout() {
                       />
                     )}
                     <Icon size={17} strokeWidth={1.6} />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none opacity-0 group-hover:opacity-100 translate-x-[-4px] group-hover:translate-x-0 transition-[opacity,transform] duration-200 absolute left-12 z-40 whitespace-nowrap rounded-lg border border-white/12 bg-[#101012]/95 backdrop-blur-xl px-2.5 py-1 text-[12px] font-medium text-white shadow-lg"
+                    >
+                      {label}
+                    </span>
                   </>
                 )}
               </NavLink>
             ))}
           </div>
 
-          <div className="flex flex-col items-center gap-2 p-1.5 rounded-2xl border border-white/[0.08] bg-[#0A0A0C]/90">
+          <div className="flex flex-col items-center gap-2 p-1.5 rounded-2xl border border-white/[0.08] bg-[#0A0A0C]/90 backdrop-blur-xl">
             <NavLink
               to="/app/settings"
-              title="Settings"
               aria-label="Settings"
               className={({ isActive }) =>
-                `relative grid place-items-center size-10 rounded-xl transition-colors duration-150 ${
-                  isActive ? 'bg-accent text-[#020202]' : 'text-fg-3 hover:text-fg hover:bg-white/[0.05]'
+                `group relative grid place-items-center size-10 rounded-xl macos-dock-item ${
+                  isActive ? 'bg-accent text-[#020202]' : 'text-fg-3 hover:text-fg hover:bg-white/[0.07]'
                 }`
               }
             >
               <SettingsIcon size={17} strokeWidth={1.6} />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none opacity-0 group-hover:opacity-100 translate-x-[-4px] group-hover:translate-x-0 transition-[opacity,transform] duration-200 absolute left-12 z-40 whitespace-nowrap rounded-lg border border-white/12 bg-[#101012]/95 backdrop-blur-xl px-2.5 py-1 text-[12px] font-medium text-white shadow-lg"
+              >
+                Settings
+              </span>
             </NavLink>
           </div>
         </aside>
@@ -297,6 +334,8 @@ export default function AppLayout() {
           </div>
         </main>
       </div>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   )
 }

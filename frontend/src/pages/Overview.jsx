@@ -56,8 +56,16 @@ export function DemoButton({ className = 'btn-secondary', label = 'Run demo anal
   )
 }
 
+const PIPELINE_AGENTS = [
+  { id: 'bug', icon: Bug, name: 'Bug agent', tag: 'Logic & leaks', detail: 'Flags null dereferences, unreachable code, and resource leaks.', cta: 'View code reviews', to: '/app/reviews' },
+  { id: 'security', icon: ShieldAlert, name: 'Security', tag: 'CWE & secrets', detail: 'Maps injection, hardcoded secrets, and unsafe deserialisation to CWEs.', cta: 'View security reports', to: '/app/security' },
+  { id: 'tests', icon: FlaskConical, name: 'Test gen', tag: 'Edge cases', detail: 'Drafts unit tests in pytest/jest for human approval (never executed).', cta: 'Run new analysis', to: '/app/analyze' },
+  { id: 'explain', icon: FileText, name: 'Explainer', tag: 'Refactors', detail: 'Explains why findings matter and proposes refactored snippets.', cta: 'View code reviews', to: '/app/reviews' },
+]
+
 export default function Overview() {
   const { data, error, loading, reload } = useAsync(getDashboardStats, [])
+  const [activeAgent, setActiveAgent] = useState('security')
 
   if (loading && !data) return <PageLoader label="Loading overview…" />
 
@@ -283,25 +291,52 @@ export default function Overview() {
               </svg>
 
               <div className="grid grid-cols-2 gap-2.5 relative">
-                {[
-                  { icon: Bug, name: 'Bug agent', tag: 'Logic & leaks' },
-                  { icon: ShieldAlert, name: 'Security', tag: 'CWE & secrets' },
-                  { icon: FlaskConical, name: 'Test gen', tag: 'Edge cases' },
-                  { icon: FileText, name: 'Explainer', tag: 'Refactors' },
-                ].map(({ icon: Icon, name, tag }) => (
-                  <div
-                    key={name}
-                    className="group rounded-xl border border-white/[0.08] bg-[#050506] p-3 transition-[transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-accent/40"
-                  >
-                    <div className="flex items-center justify-between">
-                      <Icon size={15} strokeWidth={1.5} className="text-accent" />
-                      <span className="size-1.5 rounded-full bg-white/20 group-hover:bg-accent transition-colors" />
-                    </div>
-                    <div className="mt-2 text-[12.5px] font-medium text-fg">{name}</div>
-                    <div className="text-[11.5px] text-fg-3">{tag}</div>
-                  </div>
-                ))}
+                {PIPELINE_AGENTS.map(({ id, icon: Icon, name, tag }) => {
+                  const selected = activeAgent === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setActiveAgent(id)}
+                      aria-pressed={selected}
+                      className={`group rounded-xl border p-3 text-left transition-[transform,border-color,background-color] duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
+                        selected
+                          ? 'border-accent/55 bg-accent/10'
+                          : 'border-white/[0.08] bg-[#050506] hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <Icon size={15} strokeWidth={1.5} className="text-accent" />
+                        <span
+                          className={`size-1.5 rounded-full transition-colors ${
+                            selected ? 'bg-accent' : 'bg-white/20 group-hover:bg-accent/70'
+                          }`}
+                        />
+                      </div>
+                      <div className="mt-2 text-[12.5px] font-medium text-fg">{name}</div>
+                      <div className="text-[11.5px] text-fg-3">{tag}</div>
+                    </button>
+                  )
+                })}
               </div>
+
+              {(() => {
+                const info = PIPELINE_AGENTS.find((a) => a.id === activeAgent) || PIPELINE_AGENTS[1]
+                return (
+                  <div
+                    key={info.id}
+                    className="mt-3 rounded-xl border border-white/[0.08] bg-[#050506] px-3 py-2.5 flex items-center justify-between gap-3 anim-fade"
+                  >
+                    <p className="text-[12px] text-fg-2 leading-4">{info.detail}</p>
+                    <Link
+                      to={info.to}
+                      className="text-[11.5px] font-medium text-accent hover:underline whitespace-nowrap inline-flex items-center gap-0.5 shrink-0"
+                    >
+                      {info.cta} <ArrowUpRight size={12} />
+                    </Link>
+                  </div>
+                )
+              })()}
             </div>
           </div>
 
