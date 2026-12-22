@@ -24,6 +24,33 @@ def _client(api_key: str | None = None):
     return genai.Client(api_key=key)
 
 
+def _call_with_fallback(client, primary_model: str, fallback_model: str, call_fn):
+    try:
+        return _with_retry(lambda: call_fn(primary_model))
+    except Exception as exc:
+        msg = str(exc).lower()
+        if fallback_model and fallback_model != primary_model and any(
+            k in msg for k in ("404", "not_found", "no longer available", "429", "quota", "resource_exhausted")
+        ):
+            log.warning("Model %s failed (%s); falling back to %s", primary_model, exc, fallback_model)
+            return _with_retry(lambda: call_fn(fallback_model))
+        raise
+
+
+def validate_api_key(api_key: str) -> None:
+    """Verify that a Gemini API key is accepted by the API."""
+    settings = get_settings()
+    client = _client(api_key)
+    if client is None:
+        raise ValueError("Empty API key")
+    _call_with_fallback(
+        client,
+        settings.gemini_model,
+        settings.gemini_fallback_model,
+        lambda m: client.models.generate_content(model=m, contents="OK"),
+    )
+
+
 def generate_structured(system_prompt: str, user_prompt: str, schema: type[T], api_key: str | None = None) -> T:
     """Call Gemini with a Pydantic response_schema and return a validated instance."""
     settings = get_settings()
@@ -38,11 +65,16 @@ def generate_structured(system_prompt: str, user_prompt: str, schema: type[T], a
         response_schema=schema,
         temperature=0.2,
     )
-    resp = _with_retry(lambda: client.models.generate_content(
-        model=settings.gemini_model,
-        contents=user_prompt,
-        config=config,
-    ))
+    resp = _call_with_fallback(
+        client,
+        settings.gemini_model,
+        settings.gemini_fallback_model,
+        lambda m: client.models.generate_content(
+            model=m,
+            contents=user_prompt,
+            config=config,
+        ),
+    )
     text = (resp.text or "").strip()
     text = _FENCE.sub("", text).strip()
     try:
@@ -71,11 +103,16 @@ def generate_text(system_prompt: str, contents: list[dict[str, Any]], api_key: s
         system_instruction=system_prompt,
         temperature=0.3,
     )
-    resp = _with_retry(lambda: client.models.generate_content(
-        model=settings.gemini_model,
-        contents=formatted,
-        config=config,
-    ))
+    resp = _call_with_fallback(
+        client,
+        settings.gemini_model,
+        settings.gemini_fallback_model,
+        lambda m: client.models.generate_content(
+            model=m,
+            contents=formatted,
+            config=config,
+        ),
+    )
     return (resp.text or "").strip()
 
 

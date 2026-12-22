@@ -5,13 +5,16 @@ import tempfile
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import get_settings
 from app.core.rate_limit import ALL_LIMITERS
 from app.database.session import Base, configure_engine, engine
 from app.main import app
 
 
 @pytest.fixture(autouse=True)
-def isolated_db():
+def isolated_db(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    get_settings.cache_clear()
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     configure_engine(f"sqlite:///{path}")
@@ -23,6 +26,7 @@ def isolated_db():
     yield
     test_engine.dispose()
     os.unlink(path)
+    get_settings.cache_clear()
 
 
 def test_health_and_auth_and_demo_flow():

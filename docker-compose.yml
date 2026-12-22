@@ -20,7 +20,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-repowatch}:${POSTGRES_PASSWORD:-repowatch}@postgres:5432/${POSTGRES_DB:-repowatch}
       SECRET_KEY: ${SECRET_KEY:-change-this-to-a-long-random-secret-key}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       CORS_ORIGINS: http://localhost:3000,http://localhost:5173
     depends_on:

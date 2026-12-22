@@ -68,9 +68,15 @@ def set_gemini_key(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    from app.agents.llm import validate_api_key
+
     key = body.key.strip()
-    if not (key.startswith("AIza") or key.startswith("AQ.")) or any(c.isspace() for c in key):
-        raise HTTPException(status_code=422, detail="Enter a valid Gemini API key (starts with AIza or AQ.)")
+    if any(c.isspace() for c in key):
+        raise HTTPException(status_code=422, detail="API key cannot contain whitespace")
+    try:
+        validate_api_key(key)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Gemini rejected this API key: {str(exc)[:180]}")
     user.gemini_key_encrypted = encrypt_secret(key)
     db.commit()
     db.refresh(user)
