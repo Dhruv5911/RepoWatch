@@ -48,13 +48,23 @@ def _fetch_github_files(
     settings = get_settings()
     ref = parse_github_url(github_url)
     with GitHubClient(token=github_token) as gh:
-        repo_meta = gh.get_repo(ref)
-        size_kb = int(repo_meta.get("size") or 0)
-        if size_kb > settings.max_repo_size_kb:
-            raise ValueError(f"Repository size ({size_kb} KB) exceeds limit ({settings.max_repo_size_kb} KB)")
-        target_branch = branch or repo_meta.get("default_branch") or "main"
-        primary_lang = repo_meta.get("language")
-        tree_files, _ = gh.get_tree(ref, target_branch)
+        archive_texts: dict[str, str] | None = None
+        try:
+            repo_meta = gh.get_repo(ref)
+            size_kb = int(repo_meta.get("size") or 0)
+            if size_kb > settings.max_repo_size_kb:
+                raise ValueError(f"Repository size ({size_kb} KB) exceeds limit ({settings.max_repo_size_kb} KB)")
+            target_branch = branch or repo_meta.get("default_branch") or "main"
+            primary_lang = repo_meta.get("language")
+            is_private = bool(repo_meta.get("private"))
+            tree_files, _ = gh.get_tree(ref, target_branch)
+        except Exception as exc:
+            from app.github.client import GitHubError
+            if not (isinstance(exc, GitHubError) and exc.status_code == 429):
+                raise
+            target_branch, tree_files, archive_texts = gh.get_archive_files(ref, branch)
+            primary_lang = None
+            is_private = False
 
         analyzable = [f for f in tree_files if f.analyzable]
         if requested_files:
@@ -65,16 +75,15 @@ def _fetch_github_files(
         analyzable.sort(key=lambda f: (f.language in ("JSON", "YAML", "TOML", "INI", "XML"), f.size))
         selected = analyzable[: settings.max_files_per_analysis]
 
-        is_private = bool(repo_meta.get("private"))
         files: list[SourceFile] = []
         total_bytes = 0
         for item in selected:
             if total_bytes + item.size > settings.max_total_bytes:
                 break
-            text = None
-            if not is_private:
+            text = archive_texts.get(item.path) if archive_texts is not None else None
+            if text is None and not is_private:
                 text = gh.get_raw_file_text(ref, target_branch, item.path)
-            if text is None:
+            if text is None and archive_texts is None:
                 text = gh.get_blob_text(ref, item.sha)
             if text is None:
                 continue

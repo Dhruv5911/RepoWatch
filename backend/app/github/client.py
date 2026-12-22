@@ -5,7 +5,9 @@ never archives, and never anything executed. Private repositories work when
 the user has stored a personal access token.
 """
 import base64
+import io
 import re
+import zipfile
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -136,28 +138,95 @@ class GitHubClient:
         return [b["name"] for b in data]
 
     def inspect(self, ref: RepoRef) -> dict:
-        repo = self.get_repo(ref)
-        return {
-            "owner": repo["owner"]["login"],
-            "name": repo["name"],
-            "full_name": repo["full_name"],
-            "html_url": repo["html_url"],
-            "description": repo.get("description"),
-            "default_branch": repo.get("default_branch") or "main",
-            "primary_language": repo.get("language"),
-            "languages": self.get_languages(ref),
-            "stars": repo.get("stargazers_count", 0),
-            "forks": repo.get("forks_count", 0),
-            "private": repo.get("private", False),
-            "size_kb": repo.get("size", 0),
-            "branches": self.get_branches(ref),
-        }
+        try:
+            repo = self.get_repo(ref)
+            return {
+                "owner": repo["owner"]["login"],
+                "name": repo["name"],
+                "full_name": repo["full_name"],
+                "html_url": repo["html_url"],
+                "description": repo.get("description"),
+                "default_branch": repo.get("default_branch") or "main",
+                "primary_language": repo.get("language"),
+                "languages": self.get_languages(ref),
+                "stars": repo.get("stargazers_count", 0),
+                "forks": repo.get("forks_count", 0),
+                "private": repo.get("private", False),
+                "size_kb": repo.get("size", 0),
+                "branches": self.get_branches(ref),
+            }
+        except GitHubError as exc:
+            if exc.status_code != 429:
+                raise
+            # API rate limit reached: probe public archive for main/master so public repos still work.
+            branch, _ = self._fetch_public_archive(ref, None)
+            return {
+                "owner": ref.owner,
+                "name": ref.name,
+                "full_name": ref.full_name,
+                "html_url": ref.url,
+                "description": "Inspected via public archive fallback (GitHub REST API rate limit active).",
+                "default_branch": branch,
+                "primary_language": None,
+                "languages": {},
+                "stars": 0,
+                "forks": 0,
+                "private": False,
+                "size_kb": 0,
+                "branches": [branch],
+            }
+
+    def _fetch_public_archive(self, ref: RepoRef, branch: str | None) -> tuple[str, bytes]:
+        candidates = [branch] if branch else ["main", "master"]
+        max_bytes = min(self.settings.max_repo_size_kb * 1024, 50_000_000)
+        for br in candidates:
+            validate_branch(br)
+            url = f"https://github.com/{ref.owner}/{ref.name}/archive/refs/heads/{quote(br, safe='/')}.zip"
+            try:
+                resp = httpx.get(url, timeout=30.0, follow_redirects=True, headers={"User-Agent": "RepoWatch"})
+            except httpx.HTTPError:
+                continue
+            if resp.status_code == 200 and len(resp.content) <= max_bytes:
+                return br, resp.content
+        raise GitHubError(status_code=429, detail="GitHub API rate limit reached. Add a GitHub token in Settings or try later.")
+
+    def get_archive_files(self, ref: RepoRef, branch: str | None) -> tuple[str, list[RepoFile], dict[str, str]]:
+        """Download public branch zip in memory and return (branch, RepoFile list, {path: text})."""
+        br, raw_zip = self._fetch_public_archive(ref, branch)
+        files: list[RepoFile] = []
+        texts: dict[str, str] = {}
+        max_size = self.settings.max_file_size_bytes
+        with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                parts = info.filename.split("/", 1)
+                rel = parts[1] if len(parts) == 2 else info.filename
+                try:
+                    path = normalize_repo_path(rel)
+                except ValueError:
+                    continue
+                ok, reason = classify_file(path, info.file_size, max_size)
+                lang = detect_language(path)
+                files.append(RepoFile(path, info.file_size, "archive", lang, ok, reason))
+                if ok and info.file_size <= max_size:
+                    data = zf.read(info.filename)
+                    if not looks_binary(data):
+                        texts[path] = data.decode("utf-8", errors="replace")
+        files.sort(key=lambda f: f.path)
+        return br, files, texts
 
     def get_tree(self, ref: RepoRef, branch: str) -> tuple[list[RepoFile], bool]:
         validate_branch(branch)
-        data = self._get(
-            f"/repos/{ref.owner}/{ref.name}/git/trees/{quote(branch, safe='')}", params={"recursive": "1"}
-        ).json()
+        try:
+            data = self._get(
+                f"/repos/{ref.owner}/{ref.name}/git/trees/{quote(branch, safe='')}", params={"recursive": "1"}
+            ).json()
+        except GitHubError as exc:
+            if exc.status_code != 429:
+                raise
+            _, files, _ = self.get_archive_files(ref, branch)
+            return files, False
         files: list[RepoFile] = []
         max_size = self.settings.max_file_size_bytes
         for item in data.get("tree", []):
