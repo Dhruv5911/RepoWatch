@@ -102,3 +102,22 @@ def test_js_and_docker_new_patterns():
     df_titles = " | ".join(f.title for f in analyze_patterns(df_src))
     assert "Unpinned base image" in df_titles
     assert "root" in df_titles
+
+
+def test_www_authenticate_bearer_not_flagged_as_secret():
+    safe_src = SourceFile(
+        path="app/deps.py",
+        language="Python",
+        content='headers = {"WWW-Authenticate": "Bearer"}\nauthor = "AliceSmith"\n',
+    )
+    assert analyze_python(safe_src) == []
+
+    real_secret = SourceFile(
+        path="app/config.py",
+        language="Python",
+        content='JWT_SECRET = "super-secret-signing-key-2026"\n',
+    )
+    findings = analyze_python(real_secret)
+    assert len(findings) == 1
+    assert findings[0].severity == "critical"
+    assert findings[0].cwe == "CWE-798"

@@ -8,8 +8,8 @@ import re
 
 from app.analysis.types import Finding, SourceFile
 
-SECRET_NAME = re.compile(r"(pass(word|wd)?|secret|api[_-]?key|access[_-]?key|token|private[_-]?key|auth)", re.I)
-PLACEHOLDER = re.compile(r"^(|x+|\*+|changeme|change[-_]me|your[-_].*|<.*>|\$\{.*\}|example|test|dummy|none|null)$", re.I)
+SECRET_NAME = re.compile(r"(pass(word|wd)?|secret|api[_-]?key|access[_-]?key|token|private[_-]?key|auth[_-]?(token|key|secret|pass))", re.I)
+PLACEHOLDER = re.compile(r"^(|x+|\*+|changeme|change[-_]me|your[-_].*|<.*>|\$\{.*\}|example|test|dummy|none|null|bearer|basic|digest|jwt|oauth)$", re.I)
 SQL_KEYWORDS = re.compile(r"\b(select|insert|update|delete|drop|create|alter)\b\s", re.I)
 
 
@@ -191,7 +191,7 @@ class _Visitor(ast.NodeVisitor):
             return
         if isinstance(value, ast.Constant) and isinstance(value.value, str):
             v = value.value.strip()
-            if len(v) >= 6 and not PLACEHOLDER.match(v) and " " not in v:
+            if len(v) >= 8 and not PLACEHOLDER.match(v) and " " not in v:
                 self.add(node, f"Hard-coded credential in '{name}'", "critical", "security",
                          "A secret is committed to source code. Anyone with repository access (or its history) can use it, and rotating it requires a code change.",
                          "Load it from an environment variable or secret manager, e.g. `os.environ[\"" + name.upper() + "\"]`, and rotate the exposed value.",

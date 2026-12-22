@@ -1,6 +1,6 @@
 """Cross-repository issue explorer & human verification status endpoint."""
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, Field
@@ -28,6 +28,7 @@ def list_issues(
     analysis_id: int | None = Query(default=None),
     source: str | None = Query(default=None),
     verification_status: str | None = Query(default=None),
+    latest_only: bool = Query(default=True),
     limit: int = Query(default=200, ge=1, le=500),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -40,6 +41,18 @@ def list_issues(
         .order_by(Issue.id.desc())
         .limit(limit)
     )
+    if analysis_id is None and latest_only:
+        latest_ids = list(
+            db.scalars(
+                select(func.max(Analysis.id))
+                .join(Repository, Analysis.repository_id == Repository.id)
+                .where(Repository.user_id == user.id, Analysis.status == "completed")
+                .group_by(Analysis.repository_id)
+            )
+        )
+        if not latest_ids:
+            return []
+        stmt = stmt.where(Analysis.id.in_(latest_ids))
     if severity:
         stmt = stmt.where(Issue.severity == severity)
     if category:
