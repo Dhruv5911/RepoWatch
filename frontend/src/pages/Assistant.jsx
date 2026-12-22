@@ -217,7 +217,7 @@ export default function Assistant() {
       {/* Split-pane */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
         {/* Left: Conversation */}
-        <div className="lg:col-span-2 card flex flex-col h-[560px]">
+        <div className="lg:col-span-2 card flex flex-col h-[calc(100vh-17.5rem)] min-h-[380px]">
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {messages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-4">
@@ -252,7 +252,7 @@ export default function Assistant() {
                   <div
                     className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-[13.5px] ${
                       m.role === 'user'
-                        ? 'bg-accent text-white'
+                        ? 'bg-accent text-[#020202] font-medium'
                         : 'bg-ink-850 border border-line text-fg-2'
                     }`}
                   >

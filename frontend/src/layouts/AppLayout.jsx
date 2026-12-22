@@ -240,7 +240,7 @@ export default function AppLayout() {
 
       <div className="flex-1 flex">
         {/* Left Compact Icon Rail (Desktop) */}
-        <aside className="hidden lg:flex flex-col justify-between w-[68px] shrink-0 py-4 items-center">
+        <aside className="hidden lg:flex lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] flex-col justify-between w-[68px] shrink-0 py-4 items-center">
           <div className="flex flex-col items-center gap-2 p-1.5 rounded-2xl border border-white/[0.08] bg-[#0A0A0C]/90">
             {RAIL_ITEMS.map(({ to, label, icon: Icon, end }) => (
               <NavLink
