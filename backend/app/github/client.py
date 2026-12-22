@@ -182,6 +182,21 @@ class GitHubClient:
             return None
         return raw.decode("utf-8", errors="replace")
 
+    def get_raw_file_text(self, ref: RepoRef, branch: str, path: str) -> str | None:
+        """Fetch a public file from raw.githubusercontent.com (does not consume API rate limit)."""
+        validate_branch(branch)
+        clean_path = normalize_repo_path(path)
+        url = f"https://raw.githubusercontent.com/{ref.owner}/{ref.name}/{quote(branch, safe='/')}/{quote(clean_path, safe='/')}"
+        try:
+            resp = httpx.get(url, timeout=15.0, follow_redirects=True, headers={"User-Agent": "RepoWatch"})
+        except httpx.HTTPError:
+            return None
+        if resp.status_code != 200 or len(resp.content) > self.settings.max_file_size_bytes:
+            return None
+        if looks_binary(resp.content):
+            return None
+        return resp.content.decode("utf-8", errors="replace")
+
     def get_file(self, ref: RepoRef, branch: str, path: str) -> dict:
         validate_branch(branch)
         path = normalize_repo_path(path)

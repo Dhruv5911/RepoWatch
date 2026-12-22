@@ -65,12 +65,17 @@ def _fetch_github_files(
         analyzable.sort(key=lambda f: (f.language in ("JSON", "YAML", "TOML", "INI", "XML"), f.size))
         selected = analyzable[: settings.max_files_per_analysis]
 
+        is_private = bool(repo_meta.get("private"))
         files: list[SourceFile] = []
         total_bytes = 0
         for item in selected:
             if total_bytes + item.size > settings.max_total_bytes:
                 break
-            text = gh.get_blob_text(ref, item.sha)
+            text = None
+            if not is_private:
+                text = gh.get_raw_file_text(ref, target_branch, item.path)
+            if text is None:
+                text = gh.get_blob_text(ref, item.sha)
             if text is None:
                 continue
             total_bytes += len(text.encode("utf-8", errors="ignore"))
