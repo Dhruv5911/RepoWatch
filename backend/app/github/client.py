@@ -103,7 +103,7 @@ class GitHubClient:
         if resp.status_code == 404:
             raise GitHubError(status_code=404, detail="Repository or resource not found. If it is private, add a GitHub token in Settings.")
         if resp.status_code == 401:
-            raise GitHubError(status_code=401, detail="GitHub rejected the access token. Update it in Settings.")
+            raise GitHubError(status_code=400, detail="GitHub rejected the access token. Check that it is valid and not expired.")
         if resp.status_code in (403, 429):
             if resp.headers.get("x-ratelimit-remaining") == "0":
                 raise GitHubError(status_code=429, detail="GitHub API rate limit reached. Add a GitHub token in Settings or try later.")
@@ -114,7 +114,16 @@ class GitHubClient:
 
     # ---- high level ----
     def validate_token(self) -> str:
-        return self._get("/user").json().get("login", "")
+        try:
+            login = self._get("/user").json().get("login", "")
+            if login:
+                return login
+        except GitHubError as exc:
+            if exc.status_code != 403:
+                raise
+        # Fine-grained PATs scoped only to repos may get 403 on /user; /rate_limit verifies any valid token.
+        self._get("/rate_limit")
+        return "github-token"
 
     def get_repo(self, ref: RepoRef) -> dict:
         return self._get(f"/repos/{ref.owner}/{ref.name}").json()
