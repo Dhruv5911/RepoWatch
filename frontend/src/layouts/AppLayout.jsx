@@ -27,6 +27,7 @@ const RAIL_ITEMS = [
 ]
 
 export function HealthPill() {
+  const { user } = useAuth()
   const { health, error } = useHealth()
   if (error)
     return (
@@ -35,7 +36,8 @@ export function HealthPill() {
       </span>
     )
   if (!health) return null
-  return health.ai_enabled ? (
+  const aiReady = health.ai_enabled || user?.has_gemini_key
+  return aiReady ? (
     <span
       className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-white/10 bg-[#0A0A0C] text-[12px] text-fg-2"
       title="Gemini agents are enabled"

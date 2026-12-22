@@ -15,6 +15,8 @@ export const logout = () => data(client.post('/auth/logout'))
 export const getMe = () => data(client.get('/auth/me'))
 export const setGithubToken = (token) => data(client.put('/auth/github-token', { token }))
 export const deleteGithubToken = () => data(client.delete('/auth/github-token'))
+export const setGeminiKey = (key) => data(client.put('/auth/gemini-key', { key }))
+export const deleteGeminiKey = () => data(client.delete('/auth/gemini-key'))
 
 // GitHub
 export const inspectRepo = (url) => data(client.post('/github/inspect', { url }))

@@ -9,7 +9,7 @@ from app.core.rate_limit import auth_limiter
 from app.database.models import User
 from app.database.session import get_db
 from app.github.client import GitHubClient
-from app.schemas import GitHubTokenRequest, LoginRequest, RegisterRequest, TokenResponse, UserOut
+from app.schemas import GeminiKeyRequest, GitHubTokenRequest, LoginRequest, RegisterRequest, TokenResponse, UserOut
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -57,6 +57,29 @@ def set_github_token(
 @router.delete("/github-token", response_model=UserOut)
 def delete_github_token(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     user.github_token_encrypted = None
+    db.commit()
+    db.refresh(user)
+    return user_out(user)
+
+
+@router.put("/gemini-key", response_model=UserOut)
+def set_gemini_key(
+    body: GeminiKeyRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    key = body.key.strip()
+    if not key.startswith("AIza"):
+        raise HTTPException(status_code=422, detail="Enter a valid Gemini API key (starts with AIza)")
+    user.gemini_key_encrypted = encrypt_secret(key)
+    db.commit()
+    db.refresh(user)
+    return user_out(user)
+
+
+@router.delete("/gemini-key", response_model=UserOut)
+def delete_gemini_key(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    user.gemini_key_encrypted = None
     db.commit()
     db.refresh(user)
     return user_out(user)

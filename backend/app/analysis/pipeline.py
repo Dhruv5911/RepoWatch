@@ -106,7 +106,9 @@ def run_analysis_job(analysis_id: int) -> None:
 
         is_demo = repo.is_demo
         settings = get_settings()
-        analysis.mode = "demo" if is_demo else ("ai" if settings.ai_enabled else "static_only")
+        user_gemini_key = decrypt_secret(user.gemini_key_encrypted)
+        ai_active = bool((user_gemini_key or settings.gemini_api_key or "").strip())
+        analysis.mode = "demo" if is_demo else ("ai" if ai_active else "static_only")
         db.commit()
 
         # 1. Fetch files
@@ -142,7 +144,9 @@ def run_analysis_job(analysis_id: int) -> None:
         # 3. Multi-agent LangGraph AI review
         requested_agents = analysis.requested_agents or list(ALL_AGENTS)
         _update_stage(db, analysis_id, "analyzing", 60, "Running LangGraph AI agents")
-        agent_results, summary_parts = run_agents_graph(files, requested_agents, static_findings)
+        agent_results, summary_parts = run_agents_graph(
+            files, requested_agents, static_findings, api_key=user_gemini_key
+        )
 
         # 4. Aggregate, deduplicate, score
         _update_stage(db, analysis_id, "analyzing", 85, "Scoring findings & indexing RAG context")
@@ -201,7 +205,7 @@ def run_analysis_job(analysis_id: int) -> None:
             ))
 
         # Index chunks for repository-aware AI assistant
-        index_repository_chunks(db, repo.id, analysis.id, files)
+        index_repository_chunks(db, repo.id, analysis.id, files, api_key=user_gemini_key)
 
         # Build summary
         sev_counts = Counter(f.severity for f in deduped)
@@ -211,7 +215,7 @@ def run_analysis_job(analysis_id: int) -> None:
             f"({sev_counts.get('critical', 0)} critical, {sev_counts.get('high', 0)} high, "
             f"{sev_counts.get('medium', 0)} medium, {sev_counts.get('low', 0)} low)."
         )
-        if not settings.ai_enabled:
+        if not ai_active:
             header += "\n\n*Static-only mode: Gemini API key is not configured, so AI agents were skipped.*"
         elif is_demo:
             header += "\n\n*Demo mode: Analysed the bundled intentionally-vulnerable sample project using the live pipeline.*"

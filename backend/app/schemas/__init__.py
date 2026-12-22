@@ -45,6 +45,7 @@ class UserOut(ORMModel):
     email: str
     created_at: datetime
     has_github_token: bool = False
+    has_gemini_key: bool = False
 
 
 class TokenResponse(BaseModel):
@@ -56,6 +57,10 @@ class TokenResponse(BaseModel):
 
 class GitHubTokenRequest(BaseModel):
     token: str = Field(min_length=10, max_length=255)
+
+
+class GeminiKeyRequest(BaseModel):
+    key: str = Field(min_length=20, max_length=255)
 
 
 # ---------- github ----------

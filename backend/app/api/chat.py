@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.authentication.dependencies import get_current_user
+from app.authentication.security import decrypt_secret
 from app.core.rate_limit import chat_limiter
 from app.database.models import Analysis, Repository, User
 from app.database.session import get_db
@@ -26,4 +27,7 @@ def chat(
         analysis = db.get(Analysis, body.analysis_id)
         if not analysis or analysis.repository_id != repo.id:
             raise HTTPException(status_code=404, detail="Analysis not found")
-    return answer_question(db, repo, analysis, body.message, body.history)
+    return answer_question(
+        db, repo, analysis, body.message, body.history,
+        api_key=decrypt_secret(user.gemini_key_encrypted),
+    )

@@ -15,18 +15,19 @@ T = TypeVar("T", bound=BaseModel)
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.I | re.S)
 
 
-def _client():
+def _client(api_key: str | None = None):
     settings = get_settings()
-    if not settings.ai_enabled:
+    key = (api_key or settings.gemini_api_key or "").strip()
+    if not key:
         return None
     from google import genai
-    return genai.Client(api_key=settings.gemini_api_key)
+    return genai.Client(api_key=key)
 
 
-def generate_structured(system_prompt: str, user_prompt: str, schema: type[T]) -> T:
+def generate_structured(system_prompt: str, user_prompt: str, schema: type[T], api_key: str | None = None) -> T:
     """Call Gemini with a Pydantic response_schema and return a validated instance."""
     settings = get_settings()
-    client = _client()
+    client = _client(api_key)
     if client is None:
         raise RuntimeError("Gemini API key is not configured")
 
@@ -51,10 +52,10 @@ def generate_structured(system_prompt: str, user_prompt: str, schema: type[T]) -
         return schema.model_validate(data)
 
 
-def generate_text(system_prompt: str, contents: list[dict[str, Any]]) -> str:
+def generate_text(system_prompt: str, contents: list[dict[str, Any]], api_key: str | None = None) -> str:
     """Call Gemini for conversational responses (used by the RAG assistant)."""
     settings = get_settings()
-    client = _client()
+    client = _client(api_key)
     if client is None:
         raise RuntimeError("Gemini API key is not configured")
 
@@ -93,10 +94,10 @@ def _with_retry(fn, attempts: int = 3):
             delay *= 2
 
 
-def embed_texts(texts: list[str]) -> list[list[float]] | None:
+def embed_texts(texts: list[str], api_key: str | None = None) -> list[list[float]] | None:
     """Generate embeddings via Gemini if configured; return None on failure or missing key."""
     settings = get_settings()
-    client = _client()
+    client = _client(api_key)
     if client is None or not texts:
         return None
     try:

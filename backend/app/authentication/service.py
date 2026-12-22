@@ -12,6 +12,7 @@ def user_out(user: User) -> UserOut:
     return UserOut(
         id=user.id, name=user.name, email=user.email, created_at=user.created_at,
         has_github_token=bool(user.github_token_encrypted),
+        has_gemini_key=bool(user.gemini_key_encrypted),
     )
 
 

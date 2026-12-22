@@ -20,7 +20,7 @@ def test_langgraph_parallel_agents_with_mocked_llm(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-for-mocked-graph")
     get_settings.cache_clear()
 
-    def fake_structured(system_prompt, user_prompt, schema):
+    def fake_structured(system_prompt, user_prompt, schema, api_key=None):
         if schema is TestBatchOutput:
             return TestBatchOutput(
                 tests=[RawTest(

@@ -37,8 +37,15 @@ def configure_engine(url: str) -> None:
 
 
 def init_db() -> None:
+    from sqlalchemy import text
     from app.database import models  # noqa: F401  (register models)
     Base.metadata.create_all(bind=engine)
+    # Lightweight additive migration for existing local DBs
+    with engine.begin() as conn:
+        try:
+            conn.execute(text("SELECT gemini_key_encrypted FROM users LIMIT 1"))
+        except Exception:
+            conn.execute(text("ALTER TABLE users ADD COLUMN gemini_key_encrypted TEXT"))
 
 
 def get_db() -> Generator[Session, None, None]:

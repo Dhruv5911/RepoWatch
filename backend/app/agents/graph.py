@@ -32,6 +32,7 @@ class ReviewState(TypedDict):
     files: list[SourceFile]
     requested_agents: list[str]
     static_findings: list[Finding]
+    api_key: str | None
     agent_results: Annotated[list[AgentResult], operator.add]
     summary_parts: Annotated[list[str], operator.add]
 
@@ -107,7 +108,8 @@ def _run_issue_agent(
         return {"agent_results": [AgentResult(agent=agent_name, status="skipped")], "summary_parts": []}
 
     settings = get_settings()
-    if not settings.ai_enabled:
+    key = state.get("api_key") or settings.gemini_api_key
+    if not (key or "").strip():
         return {"agent_results": [AgentResult(agent=agent_name, status="skipped", error="No Gemini API key")], "summary_parts": []}
 
     t0 = time.monotonic()
@@ -124,7 +126,7 @@ def _run_issue_agent(
                 f"Analyse the following source files. Cite exact file_path and 1-based line_number from the numbered lines.\n\n"
                 f"{_format_files_for_prompt(batch)}"
             )
-            out = generate_structured(system_prompt, user_prompt, IssueBatchOutput)
+            out = generate_structured(system_prompt, user_prompt, IssueBatchOutput, api_key=key)
             for raw in out.issues:
                 f = _convert_issue(raw, by_path, agent_name, default_category)
                 if f:
@@ -189,7 +191,8 @@ def test_agent_node(state: ReviewState) -> dict:
         return {"agent_results": [AgentResult(agent=agent_name, status="skipped")], "summary_parts": []}
 
     settings = get_settings()
-    if not settings.ai_enabled:
+    key = state.get("api_key") or settings.gemini_api_key
+    if not (key or "").strip():
         return {"agent_results": [AgentResult(agent=agent_name, status="skipped", error="No Gemini API key")], "summary_parts": []}
 
     prompt = (
@@ -211,7 +214,7 @@ def test_agent_node(state: ReviewState) -> dict:
                 "Generate unit tests for these files (for human review; they will never be executed automatically):\n\n"
                 f"{_format_files_for_prompt(batch)}"
             )
-            out = generate_structured(prompt, user_prompt, TestBatchOutput)
+            out = generate_structured(prompt, user_prompt, TestBatchOutput, api_key=key)
             for rt in out.tests:
                 target = resolve_path(rt.target_file, set(by_path)) or rt.target_file
                 code = clean_code(rt.test_code, 12000)
@@ -269,12 +272,14 @@ def run_agents_graph(
     files: list[SourceFile],
     requested_agents: list[str],
     static_findings: list[Finding],
+    api_key: str | None = None,
 ) -> tuple[list[AgentResult], list[str]]:
     """Execute the LangGraph multi-agent workflow and return (agent_results, summary_parts)."""
     initial: ReviewState = {
         "files": files,
         "requested_agents": requested_agents,
         "static_findings": static_findings,
+        "api_key": api_key,
         "agent_results": [],
         "summary_parts": [],
     }

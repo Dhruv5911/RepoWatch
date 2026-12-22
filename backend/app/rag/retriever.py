@@ -52,6 +52,7 @@ def index_repository_chunks(
     repository_id: int,
     analysis_id: int,
     files: list[SourceFile],
+    api_key: str | None = None,
 ) -> int:
     """Replace stored chunks for the repository with fresh ones from this analysis."""
     db.execute(delete(CodeChunk).where(CodeChunk.repository_id == repository_id))
@@ -61,9 +62,10 @@ def index_repository_chunks(
         return 0
 
     embeddings: list[list[float]] | None = None
-    if get_settings().ai_enabled:
+    effective_key = (api_key or get_settings().gemini_api_key or "").strip()
+    if effective_key:
         texts = [f"{c['file_path']} lines {c['start_line']}-{c['end_line']}\n{c['content'][:1500]}" for c in chunks[:60]]
-        vecs = embed_texts(texts)
+        vecs = embed_texts(texts, api_key=effective_key)
         if vecs and len(vecs) == len(texts):
             embeddings = vecs
 
@@ -94,6 +96,7 @@ def retrieve_chunks(
     repository_id: int,
     query: str,
     top_k: int = 6,
+    api_key: str | None = None,
 ) -> list[tuple[CodeChunk, float]]:
     chunks = list(db.scalars(select(CodeChunk).where(CodeChunk.repository_id == repository_id)))
     if not chunks:
@@ -130,8 +133,9 @@ def retrieve_chunks(
 
     # Optional vector similarity boost
     q_vec: list[float] | None = None
-    if get_settings().ai_enabled and any(c.embedding for c in chunks):
-        vecs = embed_texts([query])
+    effective_key = (api_key or get_settings().gemini_api_key or "").strip()
+    if effective_key and any(c.embedding for c in chunks):
+        vecs = embed_texts([query], api_key=effective_key)
         if vecs:
             q_vec = vecs[0]
 
@@ -156,8 +160,9 @@ def answer_question(
     analysis: Analysis | None,
     message: str,
     history: list[ChatTurn],
+    api_key: str | None = None,
 ) -> dict:
-    ranked = retrieve_chunks(db, repo.id, message, top_k=6)
+    ranked = retrieve_chunks(db, repo.id, message, top_k=6, api_key=api_key)
     sources = [
         ChatSource(file_path=c.file_path, start_line=c.start_line, end_line=c.end_line, score=score)
         for c, score in ranked
@@ -194,7 +199,8 @@ def answer_question(
             })
 
     settings = get_settings()
-    if not settings.ai_enabled:
+    effective_key = (api_key or settings.gemini_api_key or "").strip()
+    if not effective_key:
         if not ranked:
             answer = (
                 "No indexed code chunks were found for this repository yet. "
@@ -234,7 +240,7 @@ def answer_question(
     contents.append({"role": "user", "content": clean_text(message, 4000)})
 
     try:
-        answer = clean_text(generate_text(system_prompt, contents), 12000)
+        answer = clean_text(generate_text(system_prompt, contents, api_key=effective_key), 12000)
         mode = "ai"
     except Exception as exc:
         answer = f"Gemini request failed ({clean_text(str(exc), 200)}). Showing retrieved context sources on the right."

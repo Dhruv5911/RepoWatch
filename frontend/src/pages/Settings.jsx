@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { CheckCircle2, KeyRound, LogOut, Server, Shield, Trash2, User } from 'lucide-react'
+import { Bot, CheckCircle2, KeyRound, LogOut, Server, Shield, Trash2, User } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import { InlineError } from '../components/EmptyState'
 import Spinner from '../components/Spinner'
 import { useAuth } from '../context/AuthContext'
 import { useHealth } from '../hooks/useAsync'
-import { deleteGithubToken, setGithubToken } from '../api'
+import { deleteGeminiKey, deleteGithubToken, setGeminiKey, setGithubToken } from '../api'
 import { errorMessage } from '../api/client'
 import { formatDate } from '../lib/format'
 
@@ -18,6 +18,12 @@ export default function Settings() {
   const [removingPat, setRemovingPat] = useState(false)
   const [patError, setPatError] = useState('')
   const [patSuccess, setPatSuccess] = useState('')
+
+  const [geminiKey, setGeminiKeyInput] = useState('')
+  const [savingGemini, setSavingGemini] = useState(false)
+  const [removingGemini, setRemovingGemini] = useState(false)
+  const [geminiError, setGeminiError] = useState('')
+  const [geminiSuccess, setGeminiSuccess] = useState('')
 
   const saveToken = async (e) => {
     e.preventDefault()
@@ -49,6 +55,39 @@ export default function Settings() {
       setPatError(errorMessage(err, 'Could not remove GitHub token'))
     } finally {
       setRemovingPat(false)
+    }
+  }
+
+  const saveGemini = async (e) => {
+    e.preventDefault()
+    if (!geminiKey.trim()) return
+    setSavingGemini(true)
+    setGeminiError('')
+    setGeminiSuccess('')
+    try {
+      const updated = await setGeminiKey(geminiKey.trim())
+      setUser(updated)
+      setGeminiKeyInput('')
+      setGeminiSuccess('Gemini API key saved and encrypted.')
+    } catch (err) {
+      setGeminiError(errorMessage(err, 'Could not save Gemini API key'))
+    } finally {
+      setSavingGemini(false)
+    }
+  }
+
+  const removeGemini = async () => {
+    setRemovingGemini(true)
+    setGeminiError('')
+    setGeminiSuccess('')
+    try {
+      const updated = await deleteGeminiKey()
+      setUser(updated)
+      setGeminiSuccess('Gemini API key removed.')
+    } catch (err) {
+      setGeminiError(errorMessage(err, 'Could not remove Gemini API key'))
+    } finally {
+      setRemovingGemini(false)
     }
   }
 
@@ -137,6 +176,64 @@ export default function Settings() {
         {patSuccess && (
           <div className="rounded-lg border border-ok/30 bg-ok/10 px-3 py-2 text-[13px] text-ok flex items-center gap-2">
             <Shield size={14} /> {patSuccess}
+          </div>
+        )}
+      </section>
+
+      {/* Gemini API Key */}
+      <section className="card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[14px] font-medium text-fg">
+            <Bot size={16} className="text-accent" /> Gemini API Key
+          </div>
+          {user?.has_gemini_key || health?.ai_enabled ? (
+            <span className="tag border-ok/30 bg-ok/10 text-ok">
+              <CheckCircle2 size={11} /> {user?.has_gemini_key ? 'Personal key connected' : 'Server key active'}
+            </span>
+          ) : (
+            <span className="tag border-line-2 bg-ink-700 text-fg-3">Not configured</span>
+          )}
+        </div>
+
+        <p className="text-[13px] text-fg-2 leading-5">
+          Enables the four LangGraph AI agents (bug, security, test generation, code explanation) and AI-powered RAG
+          assistant answers. Encrypted server-side (Fernet) and never returned to the browser.
+        </p>
+
+        <form onSubmit={saveGemini} className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="password"
+            className="input flex-1 font-mono text-[12.5px]"
+            placeholder={user?.has_gemini_key ? 'Enter a new Gemini key to replace existing…' : 'AIza…'}
+            value={geminiKey}
+            onChange={(e) => setGeminiKeyInput(e.target.value)}
+            required
+          />
+          <button type="submit" className="btn btn-primary" disabled={savingGemini || !geminiKey.trim()}>
+            {savingGemini ? (
+              <>
+                <Spinner size={14} /> Saving…
+              </>
+            ) : (
+              'Save key'
+            )}
+          </button>
+          {user?.has_gemini_key && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={removeGemini}
+              disabled={removingGemini}
+            >
+              <Trash2 size={14} /> {removingGemini ? 'Removing…' : 'Remove'}
+            </button>
+          )}
+        </form>
+
+        {geminiError && <InlineError message={geminiError} />}
+        {geminiSuccess && (
+          <div className="rounded-lg border border-ok/30 bg-ok/10 px-3 py-2 text-[13px] text-ok flex items-center gap-2">
+            <Shield size={14} /> {geminiSuccess}
           </div>
         )}
       </section>
