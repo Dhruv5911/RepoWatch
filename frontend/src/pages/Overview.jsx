@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Activity, AlertOctagon, FlaskConical, FolderGit2, Gauge, Plus } from 'lucide-react'
+import { Activity, AlertOctagon, ArrowUpRight, Bot, Bug, FileText, FlaskConical, FolderGit2, Gauge, Plus, ShieldAlert } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import StatCard from '../components/StatCard'
 import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
@@ -244,14 +244,58 @@ export default function Overview() {
         </ChartCard>
       </div>
 
-      <div className="mt-4 card">
-        <div className="flex items-center justify-between px-5 h-12 border-b border-line">
-          <h3 className="text-[14px] font-medium">Recent analyses</h3>
-          <Link to="/app/repositories" className="text-[12.5px] text-fg-2 hover:text-fg">
-            All repositories
+      <div className="mt-4 grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div className="card xl:col-span-2">
+          <div className="flex items-center justify-between px-5 h-12 border-b border-line">
+            <h3 className="text-[14px] font-medium">Recent analyses</h3>
+            <Link to="/app/repositories" className="text-[12.5px] text-fg-2 hover:text-fg">
+              All repositories
+            </Link>
+          </div>
+          <AnalysesTable analyses={s.recent_analyses || []} />
+        </div>
+
+        {/* Agent Pipeline & Quick-Ask Card */}
+        <div className="card p-5 flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-2 text-[13px] font-medium text-fg">
+                <span className="size-1.5 rounded-full bg-accent" />
+                LangGraph pipeline
+              </span>
+              <Link to="/app/analyze" className="text-[12px] text-accent hover:underline inline-flex items-center gap-1">
+                Run <ArrowUpRight size={12} />
+              </Link>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {[
+                { icon: Bug, name: 'Bug agent', tag: 'Logic & leaks' },
+                { icon: ShieldAlert, name: 'Security', tag: 'CWE & secrets' },
+                { icon: FlaskConical, name: 'Test gen', tag: 'Edge cases' },
+                { icon: FileText, name: 'Explainer', tag: 'Refactors' },
+              ].map(({ icon: Icon, name, tag }) => (
+                <div key={name} className="rounded-xl border border-white/[0.08] bg-[#050506] p-3">
+                  <Icon size={15} strokeWidth={1.5} className="text-accent" />
+                  <div className="mt-2 text-[12.5px] font-medium text-fg">{name}</div>
+                  <div className="text-[11.5px] text-fg-3">{tag}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <Link
+            to="/app/assistant"
+            className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.1] bg-[#050506] px-3.5 py-3 hover:border-accent/40 transition-colors"
+          >
+            <span className="inline-flex items-center gap-2.5 text-[13px] text-fg-2">
+              <Bot size={16} strokeWidth={1.5} className="text-accent" />
+              Ask RepoWatch Assistant
+            </span>
+            <span className="inline-flex items-center gap-1 h-7 px-3 rounded-full bg-white text-[#020202] text-[12px] font-medium">
+              Open <ArrowUpRight size={12} />
+            </span>
           </Link>
         </div>
-        <AnalysesTable analyses={s.recent_analyses || []} />
       </div>
     </div>
   )
