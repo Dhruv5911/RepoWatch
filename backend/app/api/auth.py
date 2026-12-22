@@ -1,0 +1,62 @@
+"""Authentication and GitHub token management endpoints."""
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.authentication.dependencies import get_current_user, get_token_payload, revoke
+from app.authentication.security import encrypt_secret
+from app.authentication.service import authenticate, register_user, token_response, user_out
+from app.core.rate_limit import auth_limiter
+from app.database.models import User
+from app.database.session import get_db
+from app.github.client import GitHubClient
+from app.schemas import GitHubTokenRequest, LoginRequest, RegisterRequest, TokenResponse, UserOut
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(auth_limiter)])
+def register(body: RegisterRequest, db: Session = Depends(get_db)):
+    user = register_user(db, body.name, body.email, body.password)
+    return token_response(user)
+
+
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(auth_limiter)])
+def login(body: LoginRequest, db: Session = Depends(get_db)):
+    user = authenticate(db, body.email, body.password)
+    return token_response(user)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(payload: dict = Depends(get_token_payload), db: Session = Depends(get_db)):
+    revoke(db, payload)
+
+
+@router.get("/me", response_model=UserOut)
+def me(user: User = Depends(get_current_user)):
+    return user_out(user)
+
+
+@router.put("/github-token", response_model=UserOut)
+def set_github_token(
+    body: GitHubTokenRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    token = body.token.strip()
+    with GitHubClient(token=token) as gh:
+        login_name = gh.validate_token()
+    if not login_name:
+        raise HTTPException(status_code=400, detail="Could not verify GitHub token")
+    user.github_token_encrypted = encrypt_secret(token)
+    db.commit()
+    db.refresh(user)
+    return user_out(user)
+
+
+@router.delete("/github-token", response_model=UserOut)
+def delete_github_token(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    user.github_token_encrypted = None
+    db.commit()
+    db.refresh(user)
+    return user_out(user)

@@ -1,0 +1,370 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Bot, Cpu, FileCode2, MessageSquareCode, Send, Trash2, User } from 'lucide-react'
+import PageHeader from '../components/PageHeader'
+import Markdown from '../components/Markdown'
+import SeverityBadge from '../components/SeverityBadge'
+import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
+import Spinner, { PageLoader } from '../components/Spinner'
+import { useAsync } from '../hooks/useAsync'
+import { listAnalyses, listRepositories, sendChat } from '../api'
+import { errorMessage } from '../api/client'
+
+const SUGGESTED_PROMPTS = [
+  'Why is this code problematic?',
+  'How can I fix this vulnerability?',
+  'Explain this function.',
+  'Generate test cases.',
+  'Suggest performance improvements.',
+]
+
+const storageKey = (repoId) => `cg_chat_${repoId}`
+
+function loadMessages(repoId) {
+  if (!repoId) return []
+  try {
+    const raw = localStorage.getItem(storageKey(repoId))
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+export default function Assistant() {
+  const reposRes = useAsync(listRepositories, [])
+  const repos = reposRes.data || []
+
+  const [repoId, setRepoId] = useState('')
+  const [analyses, setAnalyses] = useState([])
+  const [analysisId, setAnalysisId] = useState('')
+
+  const [messages, setMessages] = useState([])
+  const [input, setInput] = useState('')
+  const [sending, setSending] = useState(false)
+  const [chatError, setChatError] = useState('')
+
+  const [lastMode, setLastMode] = useState(null)
+  const [sources, setSources] = useState([])
+  const [relatedIssues, setRelatedIssues] = useState([])
+
+  const endRef = useRef(null)
+
+  // Default to first repository once loaded
+  useEffect(() => {
+    if (!repoId && repos.length > 0) {
+      setRepoId(String(repos[0].id))
+    }
+  }, [repos, repoId])
+
+  // Load persisted messages and analyses when repo changes
+  useEffect(() => {
+    if (!repoId) return
+    setMessages(loadMessages(repoId))
+    setSources([])
+    setRelatedIssues([])
+    setLastMode(null)
+    setChatError('')
+    setAnalysisId('')
+    listAnalyses(Number(repoId))
+      .then((list) => {
+        const items = list || []
+        setAnalyses(items)
+        const completed = items.find((a) => a.status === 'completed')
+        if (completed) setAnalysisId(String(completed.id))
+      })
+      .catch(() => setAnalyses([]))
+  }, [repoId])
+
+  // Persist messages per repository
+  useEffect(() => {
+    if (!repoId) return
+    try {
+      localStorage.setItem(storageKey(repoId), JSON.stringify(messages))
+    } catch {
+      /* ignore storage quota errors */
+    }
+  }, [repoId, messages])
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, sending])
+
+  const submitPrompt = async (text) => {
+    const trimmed = text.trim()
+    if (!trimmed || !repoId || sending) return
+
+    const userMsg = { role: 'user', content: trimmed }
+    const history = messages.slice(-10).map(({ role, content }) => ({ role, content }))
+
+    setMessages((prev) => [...prev, userMsg])
+    setInput('')
+    setSending(true)
+    setChatError('')
+
+    try {
+      const res = await sendChat({
+        repository_id: Number(repoId),
+        ...(analysisId ? { analysis_id: Number(analysisId) } : {}),
+        message: trimmed,
+        history,
+      })
+      setMessages((prev) => [...prev, { role: 'assistant', content: res.answer }])
+      setLastMode(res.mode)
+      setSources(res.sources || [])
+      setRelatedIssues(res.related_issues || [])
+    } catch (e) {
+      setChatError(errorMessage(e, 'Could not get a response from the assistant'))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const clearConversation = () => {
+    if (!repoId) return
+    setMessages([])
+    setSources([])
+    setRelatedIssues([])
+    setLastMode(null)
+    localStorage.removeItem(storageKey(repoId))
+  }
+
+  if (reposRes.loading && !reposRes.data) return <PageLoader label="Loading repositories…" />
+
+  const header = (
+    <PageHeader
+      title="AI assistant"
+      description="Ask questions grounded in retrieved code chunks and findings from your repository."
+      actions={
+        lastMode && (
+          <span
+            className={`tag ${
+              lastMode === 'retrieval_only'
+                ? 'border-line-2 bg-ink-700 text-fg-2'
+                : 'border-ai/35 bg-ai-soft text-ai'
+            }`}
+          >
+            {lastMode === 'retrieval_only' ? <Cpu size={11} strokeWidth={1.5} /> : <Bot size={11} strokeWidth={1.5} />}
+            {lastMode === 'retrieval_only' ? 'Retrieval only (no Gemini key)' : 'AI mode'}
+          </span>
+        )
+      }
+    />
+  )
+
+  if (reposRes.error) {
+    return (
+      <>
+        {header}
+        <ErrorState message={reposRes.error} onRetry={reposRes.reload} />
+      </>
+    )
+  }
+
+  if (!repos.length) {
+    return (
+      <div className="anim-rise">
+        {header}
+        <div className="card">
+          <EmptyState
+            icon={MessageSquareCode}
+            title="No repositories to chat with"
+            description="Analyse a repository first so RepoWatch can index its code chunks and findings."
+          >
+            <Link to="/app/analyze" className="btn btn-primary">
+              Analyse a repository
+            </Link>
+          </EmptyState>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="anim-rise space-y-4">
+      {header}
+
+      {/* Repo + analysis selector */}
+      <div className="card p-3 flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <span className="text-[12.5px] text-fg-3">Repository</span>
+          <select className="input w-auto min-w-[200px]" value={repoId} onChange={(e) => setRepoId(e.target.value)}>
+            {repos.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.repository_name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[12.5px] text-fg-3">Analysis</span>
+          <select className="input w-auto min-w-[180px]" value={analysisId} onChange={(e) => setAnalysisId(e.target.value)}>
+            <option value="">Latest</option>
+            {analyses.map((a) => (
+              <option key={a.id} value={a.id}>
+                #{a.id} · {a.branch || 'main'} ({a.status})
+              </option>
+            ))}
+          </select>
+        </div>
+        {messages.length > 0 && (
+          <button type="button" className="btn btn-ghost btn-sm ml-auto text-fg-3" onClick={clearConversation}>
+            <Trash2 size={13} /> Clear chat
+          </button>
+        )}
+      </div>
+
+      {/* Split-pane */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        {/* Left: Conversation */}
+        <div className="lg:col-span-2 card flex flex-col h-[560px]">
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {messages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-4">
+                <div className="size-10 rounded-lg bg-ai-soft border border-ai/25 grid place-items-center text-ai mb-3">
+                  <Bot size={18} />
+                </div>
+                <h3 className="text-[14.5px] font-medium text-fg">Ask about this repository</h3>
+                <p className="mt-1 text-[13px] text-fg-2 max-w-md">
+                  Only top-ranked code chunks and findings are retrieved—never the entire repository.
+                </p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2 max-w-lg">
+                  {SUGGESTED_PROMPTS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => submitPrompt(p)}
+                      className="px-3 py-1.5 rounded-lg border border-line bg-ink-850 hover:bg-ink-700 text-[12.5px] text-fg-2 hover:text-fg transition-colors"
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              messages.map((m, idx) => (
+                <div key={idx} className={`flex gap-3 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                  {m.role === 'assistant' && (
+                    <div className="size-7 rounded-lg bg-ai-soft border border-ai/25 grid place-items-center text-ai shrink-0 mt-0.5">
+                      <Bot size={14} />
+                    </div>
+                  )}
+                  <div
+                    className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-[13.5px] ${
+                      m.role === 'user'
+                        ? 'bg-accent text-white'
+                        : 'bg-ink-850 border border-line text-fg-2'
+                    }`}
+                  >
+                    {m.role === 'user' ? (
+                      <p className="whitespace-pre-wrap">{m.content}</p>
+                    ) : (
+                      <Markdown text={m.content} />
+                    )}
+                  </div>
+                  {m.role === 'user' && (
+                    <div className="size-7 rounded-lg bg-ink-700 border border-line grid place-items-center text-fg-2 shrink-0 mt-0.5">
+                      <User size={14} />
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+            {sending && (
+              <div className="flex items-center gap-2.5 text-[13px] text-fg-3">
+                <Spinner size={14} /> Retrieving context and generating answer…
+              </div>
+            )}
+            <div ref={endRef} />
+          </div>
+
+          {chatError && (
+            <div className="px-4 pb-2">
+              <InlineError message={chatError} />
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              submitPrompt(input)
+            }}
+            className="p-3 border-t border-line flex items-center gap-2"
+          >
+            <input
+              type="text"
+              className="input flex-1"
+              placeholder="Ask about a file, vulnerability, or function…"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={sending}
+            />
+            <button type="submit" className="btn btn-primary" disabled={sending || !input.trim()}>
+              <Send size={14} /> Send
+            </button>
+          </form>
+        </div>
+
+        {/* Right: Context used */}
+        <div className="card p-4 space-y-5 lg:h-[560px] overflow-y-auto">
+          <div>
+            <h3 className="text-[13px] font-medium text-fg">Context used</h3>
+            <p className="text-[12px] text-fg-3 mt-0.5">
+              Retrieved code chunks and findings from the last reply.
+            </p>
+          </div>
+
+          <div>
+            <div className="text-[12px] font-medium text-fg-3 mb-2">Code sources ({sources.length})</div>
+            {sources.length ? (
+              <ul className="space-y-1.5">
+                {sources.map((s, i) => (
+                  <li
+                    key={`${s.file_path}-${s.start_line}-${i}`}
+                    className="rounded-lg border border-line bg-ink-850 px-2.5 py-2 flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2 min-w-0 truncate">
+                      <FileCode2 size={12} className="text-accent shrink-0" />
+                      <span className="truncate">
+                        {s.file_path}:{s.start_line}-{s.end_line}
+                      </span>
+                    </span>
+                    {typeof s.score === 'number' && (
+                      <span className="font-mono text-[11px] text-fg-3 tabular-nums shrink-0">
+                        {s.score.toFixed(2)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="text-[12.5px] text-fg-3">No retrieved chunks yet.</div>
+            )}
+          </div>
+
+          <div>
+            <div className="text-[12px] font-medium text-fg-3 mb-2">Related issues ({relatedIssues.length})</div>
+            {relatedIssues.length ? (
+              <ul className="space-y-2">
+                {relatedIssues.map((iss) => (
+                  <li key={iss.id} className="rounded-lg border border-line bg-ink-850 p-2.5 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <SeverityBadge severity={iss.severity} />
+                      <span className="text-[12.5px] font-medium text-fg truncate">{iss.title}</span>
+                    </div>
+                    <div className="font-mono text-[11px] text-fg-3 truncate">
+                      {iss.file_path}
+                      {iss.line_number ? `:${iss.line_number}` : ''}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="text-[12.5px] text-fg-3">No related findings surfaced.</div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

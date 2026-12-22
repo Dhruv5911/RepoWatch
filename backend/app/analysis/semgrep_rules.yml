@@ -1,0 +1,72 @@
+rules:
+  - id: python-flask-sqli-request
+    languages: [python]
+    severity: ERROR
+    message: User-controlled request data flows into a raw SQL query string.
+    metadata:
+      title: SQL injection from request data
+      category: security
+      severity: critical
+      cwe: ["CWE-89"]
+      fix_hint: Use parameterised queries instead of string formatting.
+    patterns:
+      - pattern-either:
+          - pattern: $CUR.execute(f"...{request.$ATTR.get(...)}...")
+          - pattern: $CUR.execute("..." % request.$ATTR[...])
+          - pattern: $CUR.execute("..." + request.$ATTR.get(...) + "...")
+  - id: python-requests-no-timeout
+    languages: [python]
+    severity: WARNING
+    message: HTTP request without a timeout can hang a worker forever.
+    metadata:
+      title: HTTP request without timeout
+      category: bug
+      severity: low
+      fix_hint: Pass timeout=..., e.g. requests.get(url, timeout=10).
+    patterns:
+      - pattern-either:
+          - pattern: requests.$M($URL)
+          - pattern: requests.$M($URL, ...)
+      - pattern-not: requests.$M(..., timeout=$T, ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(get|post|put|delete|patch|head)$
+  - id: python-jwt-verify-disabled
+    languages: [python]
+    severity: ERROR
+    message: JWT signature verification is disabled, so tokens can be forged.
+    metadata:
+      title: JWT verification disabled
+      category: security
+      severity: critical
+      cwe: ["CWE-347"]
+      fix_hint: Always verify signatures and pin algorithms.
+    pattern-either:
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: 'jwt.decode(..., options={"verify_signature": False}, ...)'
+  - id: js-express-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Redirecting to a URL taken from the request allows open redirects.
+    metadata:
+      title: Open redirect
+      category: security
+      severity: medium
+      cwe: ["CWE-601"]
+      fix_hint: Only redirect to relative paths or an allow-list of hosts.
+    pattern-either:
+      - pattern: $RES.redirect($REQ.query.$X)
+      - pattern: $RES.redirect($REQ.body.$X)
+  - id: js-cors-wildcard-credentials
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: CORS allows any origin; combined with credentials this exposes user data.
+    metadata:
+      title: Permissive CORS policy
+      category: security
+      severity: medium
+      cwe: ["CWE-942"]
+      fix_hint: Restrict origin to known front-end hosts.
+    pattern-either:
+      - pattern: 'cors({origin: "*", ...})'
+      - pattern: '$RES.setHeader("Access-Control-Allow-Origin", "*")'

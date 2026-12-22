@@ -1,0 +1,193 @@
+"""GitHub REST API client (read-only).
+
+Only public metadata, the git tree and individual text blobs are fetched —
+never archives, and never anything executed. Private repositories work when
+the user has stored a personal access token.
+"""
+import base64
+import re
+from dataclasses import dataclass
+from urllib.parse import quote
+
+import httpx
+from fastapi import HTTPException
+
+from app.core.config import get_settings
+from app.core.logging import get_logger
+from app.security.file_safety import classify_file, detect_language, looks_binary, normalize_repo_path
+
+log = get_logger(__name__)
+
+_URL_RE = re.compile(
+    r"^https?://(www\.)?github\.com/(?P<owner>[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/"
+    r"(?P<repo>[A-Za-z0-9._-]{1,100}?)(?:\.git)?/?(?:(?:tree|blob)/[^?#]*)?(?:[?#].*)?$"
+)
+_BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,255}$")
+
+
+class GitHubError(HTTPException):
+    pass
+
+
+@dataclass(frozen=True)
+class RepoRef:
+    owner: str
+    name: str
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.owner}/{self.name}"
+
+    @property
+    def url(self) -> str:
+        return f"https://github.com/{self.owner}/{self.name}"
+
+
+def parse_github_url(url: str) -> RepoRef:
+    """Validate and normalise a GitHub repository URL."""
+    m = _URL_RE.match((url or "").strip())
+    if not m:
+        raise GitHubError(status_code=422, detail="Enter a valid GitHub repository URL, e.g. https://github.com/owner/repo")
+    repo = m.group("repo")
+    if repo in (".", "..") or repo.endswith("."):
+        raise GitHubError(status_code=422, detail="Invalid repository name")
+    return RepoRef(m.group("owner"), repo)
+
+
+def validate_branch(branch: str) -> str:
+    if not _BRANCH_RE.match(branch) or ".." in branch:
+        raise GitHubError(status_code=422, detail="Invalid branch name")
+    return branch
+
+
+@dataclass
+class RepoFile:
+    path: str
+    size: int
+    sha: str
+    language: str | None
+    analyzable: bool
+    skip_reason: str | None
+
+
+class GitHubClient:
+    def __init__(self, token: str | None = None, timeout: float = 20.0):
+        settings = get_settings()
+        self.settings = settings
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "RepoWatch",
+        }
+        tok = token or settings.github_token
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
+        self._client = httpx.Client(base_url=settings.github_api_url, headers=headers, timeout=timeout)
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    # ---- low level ----
+    def _get(self, path: str, params: dict | None = None) -> httpx.Response:
+        try:
+            resp = self._client.get(path, params=params)
+        except httpx.HTTPError as exc:
+            log.warning("GitHub request failed: %s", exc)
+            raise GitHubError(status_code=502, detail="Could not reach GitHub. Check your network connection.")
+        if resp.status_code == 404:
+            raise GitHubError(status_code=404, detail="Repository or resource not found. If it is private, add a GitHub token in Settings.")
+        if resp.status_code == 401:
+            raise GitHubError(status_code=401, detail="GitHub rejected the access token. Update it in Settings.")
+        if resp.status_code in (403, 429):
+            if resp.headers.get("x-ratelimit-remaining") == "0":
+                raise GitHubError(status_code=429, detail="GitHub API rate limit reached. Add a GitHub token in Settings or try later.")
+            raise GitHubError(status_code=403, detail="GitHub denied access to this resource.")
+        if resp.status_code >= 400:
+            raise GitHubError(status_code=502, detail=f"GitHub API error ({resp.status_code}).")
+        return resp
+
+    # ---- high level ----
+    def validate_token(self) -> str:
+        return self._get("/user").json().get("login", "")
+
+    def get_repo(self, ref: RepoRef) -> dict:
+        return self._get(f"/repos/{ref.owner}/{ref.name}").json()
+
+    def get_languages(self, ref: RepoRef) -> dict[str, int]:
+        return self._get(f"/repos/{ref.owner}/{ref.name}/languages").json()
+
+    def get_branches(self, ref: RepoRef, limit: int = 100) -> list[str]:
+        data = self._get(f"/repos/{ref.owner}/{ref.name}/branches", params={"per_page": limit}).json()
+        return [b["name"] for b in data]
+
+    def inspect(self, ref: RepoRef) -> dict:
+        repo = self.get_repo(ref)
+        return {
+            "owner": repo["owner"]["login"],
+            "name": repo["name"],
+            "full_name": repo["full_name"],
+            "html_url": repo["html_url"],
+            "description": repo.get("description"),
+            "default_branch": repo.get("default_branch") or "main",
+            "primary_language": repo.get("language"),
+            "languages": self.get_languages(ref),
+            "stars": repo.get("stargazers_count", 0),
+            "forks": repo.get("forks_count", 0),
+            "private": repo.get("private", False),
+            "size_kb": repo.get("size", 0),
+            "branches": self.get_branches(ref),
+        }
+
+    def get_tree(self, ref: RepoRef, branch: str) -> tuple[list[RepoFile], bool]:
+        validate_branch(branch)
+        data = self._get(
+            f"/repos/{ref.owner}/{ref.name}/git/trees/{quote(branch, safe='')}", params={"recursive": "1"}
+        ).json()
+        files: list[RepoFile] = []
+        max_size = self.settings.max_file_size_bytes
+        for item in data.get("tree", []):
+            if item.get("type") != "blob":
+                continue
+            try:
+                path = normalize_repo_path(item["path"])
+            except ValueError:
+                continue
+            size = int(item.get("size") or 0)
+            ok, reason = classify_file(path, size, max_size)
+            files.append(RepoFile(path, size, item["sha"], detect_language(path), ok, reason))
+        files.sort(key=lambda f: f.path)
+        return files, bool(data.get("truncated"))
+
+    def get_blob_text(self, ref: RepoRef, sha: str) -> str | None:
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            return None
+        data = self._get(f"/repos/{ref.owner}/{ref.name}/git/blobs/{sha}").json()
+        raw = base64.b64decode(data.get("content", "")) if data.get("encoding") == "base64" else b""
+        if looks_binary(raw):
+            return None
+        return raw.decode("utf-8", errors="replace")
+
+    def get_file(self, ref: RepoRef, branch: str, path: str) -> dict:
+        validate_branch(branch)
+        path = normalize_repo_path(path)
+        ok, reason = classify_file(path, 0, self.settings.max_file_size_bytes)
+        if not ok and reason in ("sensitive", "binary"):
+            raise GitHubError(status_code=403, detail=f"This file is not viewable ({reason}).")
+        data = self._get(
+            f"/repos/{ref.owner}/{ref.name}/contents/{quote(path)}", params={"ref": branch}
+        ).json()
+        if isinstance(data, list) or data.get("type") != "file":
+            raise GitHubError(status_code=422, detail="Path is not a file")
+        if int(data.get("size", 0)) > self.settings.max_file_size_bytes:
+            raise GitHubError(status_code=413, detail="File is larger than the configured size limit")
+        raw = base64.b64decode(data.get("content", ""))
+        if looks_binary(raw):
+            raise GitHubError(status_code=422, detail="Binary files cannot be displayed")
+        return {"path": path, "language": detect_language(path), "size": len(raw),
+                "content": raw.decode("utf-8", errors="replace")}

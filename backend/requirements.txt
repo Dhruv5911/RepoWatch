@@ -1,0 +1,28 @@
+# --- Web framework ---
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.9
+pydantic-settings>=2.5
+email-validator>=2.2
+
+# --- Database ---
+SQLAlchemy>=2.0.35
+psycopg[binary]>=3.2
+
+# --- Auth & crypto ---
+bcrypt>=4.2
+PyJWT>=2.9
+cryptography>=43
+
+# --- HTTP / GitHub ---
+httpx>=0.27
+
+# --- AI ---
+google-genai>=1.0
+langgraph>=0.2
+
+# --- Testing ---
+pytest>=8.3
+
+# Optional (installed in the Docker image, not supported natively on Windows):
+# semgrep>=1.90
