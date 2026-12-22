@@ -1,327 +1,511 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  ArrowUpRight,
   Bug,
+  Check,
+  FileCode2,
+  FileSearch,
   FileText,
   FlaskConical,
+  FolderClosed,
   GitBranch,
+  Github,
+  Link2,
   MessageSquareCode,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Send,
   ShieldAlert,
   UserCheck,
+  X,
 } from 'lucide-react'
-import Logo from '../components/Logo'
-import SeverityBadge from '../components/SeverityBadge'
-import { VerificationBadge } from '../components/Badges'
 import { useAuth } from '../context/AuthContext'
 
-const PREVIEW_FINDINGS = [
+/*
+ * Landing page modelled on a quiet, near-black developer-tool layout:
+ * one warm amber accent (#F5BB6C) reserved for live/AI states and diffs,
+ * white pill CTAs, hairline structure, and one hero visual.
+ */
+
+const AMBER = '#F5BB6C'
+
+function PillLink({ to, children, className = '' }) {
+  return (
+    <Link
+      to={to}
+      className={`inline-flex items-center gap-2 h-10 px-5 rounded-full bg-white text-[#020202] text-[14px] font-medium
+        transition-[background-color,transform] duration-150 hover:bg-[#e9e9ec] active:scale-[0.98] ${className}`}
+    >
+      {children}
+      <ArrowUpRight size={16} strokeWidth={1.75} />
+    </Link>
+  )
+}
+
+/* ---------- Hero: agent activity card ---------- */
+
+function Spinner() {
+  return (
+    <span
+      className="block size-[18px] rounded-full border-2 border-white/10 motion-safe:animate-spin"
+      style={{ borderTopColor: AMBER, borderRightColor: AMBER }}
+      aria-label="In progress"
+    />
+  )
+}
+
+function DoneMark() {
+  return (
+    <span className="grid place-items-center size-[18px] rounded-full border border-white/40 text-white/80">
+      <Check size={11} strokeWidth={2} />
+    </span>
+  )
+}
+
+const ACTIVITY = [
+  { icon: FileSearch, label: 'Reading repository context', state: 'done' },
+  { icon: Bug, label: 'Bug detection agent', state: 'done' },
+  { icon: ShieldAlert, label: 'Security analysis agent', state: 'running' },
+]
+
+function AgentActivityCard() {
+  return (
+    <div className="w-full max-w-[340px] rounded-2xl border border-white/[0.12] bg-[#101012]/85 backdrop-blur-md">
+      <div className="flex items-center justify-between px-5 h-12">
+        <span className="inline-flex items-center gap-2.5 text-[13px] text-white/90">
+          <span className="size-1.5 rounded-full" style={{ backgroundColor: AMBER }} />
+          Agent activity
+        </span>
+        <MoreHorizontal size={16} strokeWidth={1.5} className="text-white/50" />
+      </div>
+      <ul>
+        {ACTIVITY.map(({ icon: Icon, label, state }) => (
+          <li key={label} className="flex items-center gap-3 px-5 h-12 border-t border-white/[0.08] text-[13px] text-white/80">
+            <Icon size={16} strokeWidth={1.5} className="text-white/60 shrink-0" />
+            <span className="flex-1">{label}</span>
+            {state === 'done' ? <DoneMark /> : <Spinner />}
+          </li>
+        ))}
+        <li
+          className="flex items-center gap-3 px-5 h-12 border-t border-white/[0.08] text-[13px]"
+          style={{ color: AMBER }}
+        >
+          <Send size={16} strokeWidth={1.5} className="shrink-0" />
+          <span className="flex-1">Ready for your review</span>
+          <ArrowRight size={16} strokeWidth={1.5} />
+        </li>
+      </ul>
+    </div>
+  )
+}
+
+/* ---------- Workflow: IDE-style preview ---------- */
+
+const TREE = [
+  { depth: 0, kind: 'dir', name: 'app' },
+  { depth: 1, kind: 'file', name: 'auth.py', active: true },
+  { depth: 1, kind: 'file', name: 'orders.py' },
+  { depth: 0, kind: 'dir', name: 'frontend' },
+  { depth: 1, kind: 'file', name: 'cart.js' },
+  { depth: 0, kind: 'file', name: 'requirements.txt' },
+]
+
+const DIFF = [
+  { n: 12, t: 'def authenticate_user(db_path, email, password):' },
+  { n: 13, t: '    conn = sqlite3.connect(db_path)' },
+  { n: 14, t: '    cur = conn.cursor()' },
+  { n: 15, t: '    query = f"SELECT id FROM users WHERE email = \'{email}\'"', op: '-' },
+  { n: 16, t: '    cur.execute(query)', op: '-' },
+  { n: 15, t: '    cur.execute(', op: '+' },
+  { n: 16, t: '        "SELECT id FROM users WHERE email = ?", (email,)', op: '+' },
+  { n: 17, t: '    )', op: '+' },
+  { n: 18, t: '    row = cur.fetchone()' },
+  { n: 19, t: '    return row' },
+]
+
+const PANES = [
   {
-    severity: 'critical',
-    title: 'SQL query built with string formatting',
-    location: 'app/db.py:42',
-    cwe: 'CWE-89',
-    agent: 'security',
-    status: 'confirmed',
+    tab: 'Context',
+    title: 'Repository indexed',
+    body: 'Three source files were fetched read-only, chunked, and indexed so agents and the assistant see only what is relevant.',
+    checks: ['Skip binaries and secrets', 'Chunk files for retrieval'],
   },
   {
-    severity: 'high',
-    title: 'Unchecked None dereference on empty token payload',
-    location: 'app/auth/session.py:87',
-    cwe: null,
-    agent: 'bug',
-    status: 'unverified',
+    tab: 'Finding',
+    title: 'SQL injection in login query',
+    body: 'The email value is formatted straight into the query string, so a crafted input can change what the query does.',
+    checks: ['Locate query construction', 'Map to CWE-89'],
   },
   {
-    severity: 'medium',
-    title: 'Missing timeout on outbound webhook request',
-    location: 'app/services/notify.py:29',
-    cwe: 'CWE-400',
-    agent: 'security',
-    status: 'fixed',
+    tab: 'Patch',
+    title: 'Use a parameterised query',
+    body: 'Pass the email as a bound parameter. Behaviour is unchanged for valid input and injection is no longer possible.',
+    checks: ['Proposed diff ready', 'Waiting for your approval'],
   },
 ]
 
-const AGENTS_CARDS = [
-  {
-    icon: Bug,
-    title: 'Bug detection',
-    accent: 'text-accent',
-    bg: 'bg-accent-soft border-accent/25',
-    desc: 'Spots logic errors, null/None dereferences, off-by-one loops, and unclosed resources across your codebase.',
-  },
-  {
-    icon: ShieldAlert,
-    title: 'Security analysis',
-    accent: 'text-sev-critical',
-    bg: 'bg-sev-critical/10 border-sev-critical/25',
-    desc: 'Combines static rules with AI reasoning to flag injections, auth flaws, hardcoded secrets, and CWEs.',
-  },
-  {
-    icon: FlaskConical,
-    title: 'Test generation',
-    accent: 'text-ok',
-    bg: 'bg-ok/10 border-ok/25',
-    desc: 'Drafts targeted unit tests for risky code paths. You review and approve them—RepoWatch never executes untrusted code.',
-  },
-  {
-    icon: FileText,
-    title: 'Code explanation',
-    accent: 'text-ai',
-    bg: 'bg-ai-soft border-ai/25',
-    desc: 'Produces concise architecture notes and markdown summaries so reviewers understand context before reading diffs.',
-  },
-]
+function IdePreview({ step }) {
+  const pane = PANES[step]
+  const showDiff = step === 2
+  return (
+    <div className="rounded-2xl border border-white/10 bg-[#0A0A0C] overflow-hidden">
+      <div className="grid grid-cols-1 md:grid-cols-[180px_1fr_240px] min-h-[360px]">
+        {/* File tree */}
+        <div className="hidden md:block border-r border-white/[0.08]">
+          <div className="flex items-center justify-between px-4 h-11 border-b border-white/[0.08] text-[12px] text-white/70">
+            RepoWatch
+            <Search size={14} strokeWidth={1.5} className="text-white/40" />
+          </div>
+          <ul className="py-2 font-mono text-[12px]">
+            {TREE.map((f) => (
+              <li
+                key={f.name}
+                className={`flex items-center gap-2 h-7 pr-3 ${f.active ? 'bg-white/[0.06] text-white' : 'text-white/55'}`}
+                style={{ paddingLeft: 16 + f.depth * 16 }}
+              >
+                {f.kind === 'dir' ? (
+                  <FolderClosed size={13} strokeWidth={1.5} className="text-white/40" />
+                ) : (
+                  <FileCode2 size={13} strokeWidth={1.5} className="text-white/40" />
+                )}
+                {f.name}
+              </li>
+            ))}
+          </ul>
+        </div>
 
-const PLATFORM_CARDS = [
-  {
-    icon: GitBranch,
-    title: 'GitHub integration',
-    desc: 'Inspect any public repository or connect an encrypted GitHub PAT for private repos, branch selection, and file-tree filtering.',
-  },
-  {
-    icon: MessageSquareCode,
-    title: 'Repo-aware assistant',
-    desc: 'Ask questions grounded in hybrid BM25 + embedding retrieval over your repository chunks and findings—never blindly dumping the whole repo.',
-  },
-  {
-    icon: UserCheck,
-    title: 'Human-in-the-loop approval',
-    desc: 'Confirm, mark false positive, or copy unified diffs yourself. RepoWatch never commits or writes to your repositories.',
-  },
-]
+        {/* Code */}
+        <div className="min-w-0 border-r border-white/[0.08]">
+          <div className="flex items-center h-11 border-b border-white/[0.08] text-[12px]">
+            <span className="flex items-center gap-2 h-full px-4 border-r border-white/[0.08] text-white/85 font-mono">
+              auth.py <X size={12} strokeWidth={1.5} className="text-white/40" />
+            </span>
+            <span className="px-4 text-white/40">
+              <Plus size={13} strokeWidth={1.5} />
+            </span>
+          </div>
+          <pre className="py-3 overflow-x-auto font-mono text-[12px] leading-[22px]">
+            {DIFF.filter((l) => (showDiff ? true : l.op !== '+')).map((l, i) => {
+              const added = showDiff && l.op === '+'
+              const removed = showDiff && l.op === '-'
+              const flagged = !showDiff && l.op === '-' && step === 1
+              return (
+                <div
+                  key={i}
+                  className="flex px-3 mx-2 rounded-[6px] transition-colors duration-200"
+                  style={{
+                    backgroundColor: added
+                      ? 'rgba(245,187,108,0.10)'
+                      : flagged
+                        ? 'rgba(242,85,90,0.10)'
+                        : 'transparent',
+                  }}
+                >
+                  <span className="w-7 shrink-0 text-right pr-3 text-white/25 select-none tabular-nums">{l.n}</span>
+                  <span className="w-4 shrink-0 select-none" style={{ color: added ? AMBER : 'rgba(255,255,255,0.3)' }}>
+                    {added ? '+' : removed ? '-' : ''}
+                  </span>
+                  <span
+                    className={removed ? 'text-white/30 line-through decoration-white/20' : added ? 'text-[#f7d3a1]' : 'text-white/75'}
+                  >
+                    {l.t}
+                  </span>
+                </div>
+              )
+            })}
+          </pre>
+        </div>
+
+        {/* Side panel */}
+        <div className="border-t md:border-t-0 border-white/[0.08]">
+          <div className="flex items-end gap-6 px-5 h-11 border-b border-white/[0.08] text-[12px]">
+            {PANES.map((p, i) => (
+              <span
+                key={p.tab}
+                className={`pb-3 -mb-px border-b ${i === step ? 'text-white' : 'text-white/40 border-transparent'}`}
+                style={i === step ? { borderColor: AMBER } : undefined}
+              >
+                {p.tab}
+              </span>
+            ))}
+          </div>
+          <div key={step} className="px-5 py-5 anim-fade">
+            <h4 className="text-[14px] font-medium text-white">{pane.title}</h4>
+            <p className="mt-2 text-[12.5px] leading-[1.5] text-[#8E8E93]">{pane.body}</p>
+            <ul className="mt-6 space-y-3">
+              {pane.checks.map((c) => (
+                <li key={c} className="flex items-center gap-3 text-[12.5px] text-white/80">
+                  <DoneMark />
+                  {c}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 h-16 border-t border-white/[0.08]">
+        <span className="inline-flex items-center gap-3 text-[13px] text-white/70">
+          <Link2 size={16} strokeWidth={1.5} className="text-white/50" />
+          1 file changed
+          <span className="font-mono tabular-nums" style={{ color: AMBER }}>+3</span>
+          <span className="font-mono tabular-nums text-white/40">-2</span>
+        </span>
+        <span className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-white text-[#020202] text-[13px] font-medium">
+          Review patch <ArrowUpRight size={15} strokeWidth={1.75} />
+        </span>
+      </div>
+    </div>
+  )
+}
 
 const STEPS = [
   {
     n: '01',
-    title: 'Inspect & scope',
-    desc: 'Paste a GitHub repository URL, pick a branch, and analyse the entire repo or select specific files from the tree.',
+    title: 'Scope the repository',
+    desc: 'Paste a GitHub URL, pick a branch, and analyse the whole repository or only the files you select.',
   },
   {
     n: '02',
-    title: 'Run LangGraph agents',
-    desc: 'Static analysers and specialised Gemini agents run in parallel to surface bugs, vulnerabilities, tests, and explanations.',
+    title: 'Let four agents look',
+    desc: 'Static analysis and Gemini agents check for bugs, security risks, missing tests and hard-to-read code.',
   },
   {
     n: '03',
-    title: 'Verify & patch',
-    desc: 'Triage findings with severity and CWE context, copy unified diff patches, approve generated tests, or ask the assistant.',
+    title: 'Review every patch',
+    desc: 'Confirm, dismiss or copy each fix as a unified diff. RepoWatch never writes to your repository.',
   },
 ]
 
+/* ---------- Agents ---------- */
+
+const AGENTS = [
+  { icon: Bug, title: 'Bug detection', desc: 'Logic errors, unsafe None handling, unreachable code and resource leaks, each with file and line.' },
+  { icon: ShieldAlert, title: 'Security analysis', desc: 'Injection, hard-coded secrets, unsafe deserialisation and weak auth, ranked by severity with a CWE.' },
+  { icon: FlaskConical, title: 'Test generation', desc: 'Unit tests and edge cases for risky paths, in the right framework. Drafts only, never executed.' },
+  { icon: FileText, title: 'Code explanation', desc: 'Why a finding matters, how the code works, and a refactor you can paste in.' },
+]
+
+const PLATFORM = [
+  { icon: GitBranch, title: 'Public and private repos', desc: 'Branch and file selection, with your GitHub token encrypted at rest.' },
+  { icon: MessageSquareCode, title: 'Repository-aware assistant', desc: 'Answers grounded in retrieved code chunks and findings, not the whole repo.' },
+  { icon: UserCheck, title: 'You approve every change', desc: 'Findings stay unverified until a reviewer confirms them. Export to SARIF for CI.' },
+]
+
+/* ---------- Page ---------- */
+
 export default function Landing() {
   const { isAuthenticated } = useAuth()
+  const [step, setStep] = useState(2)
+  const startTo = isAuthenticated ? '/app/analyze' : '/register'
 
   return (
-    <div className="min-h-screen bg-ink-900 text-fg flex flex-col">
-      {/* Top nav */}
-      <header className="sticky top-0 z-30 border-b border-line bg-ink-900/85 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center justify-between">
-          <Link to="/" className="hover:opacity-90">
-            <Logo />
-          </Link>
-          <nav className="flex items-center gap-2 sm:gap-3">
-            {isAuthenticated ? (
-              <Link to="/app" className="btn btn-primary btn-sm">
-                Open workspace <ArrowRight size={14} />
-              </Link>
-            ) : (
-              <>
-                <Link to="/login" className="text-[13.5px] text-fg-2 hover:text-fg px-2 py-1 transition-colors duration-150">
-                  Sign in
-                </Link>
-                <Link to="/register" className="btn btn-primary btn-sm">
-                  Get started
-                </Link>
-              </>
-            )}
-          </nav>
+    <div className="min-h-screen bg-[#020202] text-white antialiased">
+      {/* Navigation */}
+      <header className="mx-auto max-w-[1200px] px-6 sm:px-10 h-20 flex items-center justify-between">
+        <Link to="/" className="text-[20px] font-medium tracking-[-0.02em]">
+          RepoWatch
+        </Link>
+        <nav className="hidden md:flex items-center gap-10 text-[14px] text-white/60">
+          <a href="#workflow" className="hover:text-white transition-colors duration-150">How it works</a>
+          <a href="#agents" className="hover:text-white transition-colors duration-150">Agents</a>
+          <a href="#platform" className="hover:text-white transition-colors duration-150">Platform</a>
+        </nav>
+        <div className="flex items-center gap-5">
+          {!isAuthenticated && (
+            <Link to="/login" className="hidden sm:inline text-[14px] text-white/60 hover:text-white transition-colors duration-150">
+              Sign in
+            </Link>
+          )}
+          <PillLink to={isAuthenticated ? '/app' : '/register'}>
+            {isAuthenticated ? 'Open workspace' : 'Start reviewing'}
+          </PillLink>
         </div>
       </header>
 
-      <main className="flex-1">
+      <main>
         {/* Hero */}
-        <section className="border-b border-line">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-16 pb-16 sm:pt-24 sm:pb-24">
-            <div className="max-w-3xl">
-              <h1 className="text-[36px] sm:text-[52px] leading-[1.06] font-medium tracking-[-0.025em] text-fg">
-                Ship safer code with review you control
-              </h1>
-              <p className="mt-5 text-[16px] sm:text-[18px] leading-[1.55] text-fg-2 max-w-2xl">
-                RepoWatch inspects GitHub repositories with four specialised LangGraph agents and static analysis,
-                returning verified findings, unified diff patches, and unit test drafts without ever touching your repo.
+        <section className="mx-auto max-w-[1200px] px-6 sm:px-10">
+          <div className="pt-12 sm:pt-16 text-center anim-rise">
+            <p className="text-[13px] text-[#8E8E93]">AI code review for GitHub repositories</p>
+            <h1 className="mt-5 text-[40px] sm:text-[60px] leading-[1.06] font-medium tracking-[-0.03em]">
+              Review every repository
+              <br />
+              <span className="text-[#8E8E93]">before it ships</span>
+            </h1>
+          </div>
+
+          <div className="relative mt-8 lg:mt-0 lg:h-[600px]">
+            {/* Scene */}
+            <div className="relative lg:absolute lg:inset-0 flex justify-center pointer-events-none">
+              <img
+                src="/hero-sentinel.jpg"
+                alt="A black sentinel figure with a glowing amber visor, watching over code"
+                className="w-full max-w-[1100px] h-[320px] sm:h-[460px] lg:h-full object-cover object-top select-none"
+                style={{
+                  WebkitMaskImage:
+                    'radial-gradient(ellipse 60% 80% at 50% 40%, #000 55%, transparent 100%)',
+                  maskImage: 'radial-gradient(ellipse 60% 80% at 50% 40%, #000 55%, transparent 100%)',
+                }}
+                draggable="false"
+              />
+            </div>
+
+            {/* Left copy */}
+            <div className="relative lg:absolute lg:left-0 lg:top-[150px] max-w-[300px] mt-6 lg:mt-0 anim-rise">
+              <h2 className="text-[22px] font-medium tracking-[-0.02em]">Four agents, one review</h2>
+              <p className="mt-3 text-[14px] leading-[1.5] text-[#8E8E93]">
+                Bugs, security risks, missing tests and hard-to-read code, found and explained, with fixes as diffs you
+                approve.
               </p>
-              <div className="mt-8 flex flex-wrap items-center gap-3">
-                <Link to={isAuthenticated ? '/app/analyze' : '/register'} className="btn btn-primary btn-lg">
-                  {isAuthenticated ? 'Analyse a repository' : 'Create free account'}
-                  <ArrowRight size={16} strokeWidth={1.5} />
-                </Link>
-                <Link to="/login" className="btn btn-secondary btn-lg">
-                  Sign in to workspace
-                </Link>
-              </div>
+              <PillLink to={startTo} className="mt-7">
+                {isAuthenticated ? 'Analyse a repository' : 'Try RepoWatch free'}
+              </PillLink>
             </div>
 
-            {/* Realistic JSX Product Preview */}
-            <div className="mt-12 rounded-2xl border border-line-2 bg-ink-850 overflow-hidden">
-              <div className="flex items-center justify-between px-4 h-10 border-b border-line bg-ink-800">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[12px] text-fg-2">acme/payments-api</span>
-                  <span className="text-fg-3">·</span>
-                  <span className="font-mono text-[12px] text-fg-3">main</span>
-                  <span className="text-fg-3">·</span>
-                  <span className="font-mono text-[12px] text-fg-3">#42</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="tag border-ai/35 bg-ai-soft text-ai">AI + static</span>
-                  <span className="tag border-ok/30 bg-ok/10 text-ok">Score 78</span>
-                </div>
-              </div>
+            {/* Right card */}
+            <div className="relative lg:absolute lg:right-0 lg:top-[90px] mt-8 lg:mt-0 flex lg:block justify-center anim-rise">
+              <AgentActivityCard />
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-line">
-                {/* Left: Findings table preview */}
-                <div className="lg:col-span-3 p-4 sm:p-5">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[12.5px] font-medium text-fg-2">Recent findings</span>
-                    <span className="text-[11.5px] text-fg-3">3 of 14 shown</span>
-                  </div>
-                  <div className="rounded-lg border border-line bg-ink-900 overflow-hidden">
-                    <table className="w-full text-left text-[12.5px]">
-                      <thead>
-                        <tr className="border-b border-line text-fg-3 text-[11.5px]">
-                          <th className="py-2 px-3 font-medium">Severity</th>
-                          <th className="py-2 px-3 font-medium">Finding</th>
-                          <th className="py-2 px-3 font-medium hidden sm:table-cell">CWE</th>
-                          <th className="py-2 px-3 font-medium text-right">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line">
-                        {PREVIEW_FINDINGS.map((f) => (
-                          <tr key={f.title} className="hover:bg-ink-800/60">
-                            <td className="py-2.5 px-3">
-                              <SeverityBadge severity={f.severity} />
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="font-medium text-fg truncate max-w-[240px]">{f.title}</div>
-                              <div className="font-mono text-[11px] text-fg-3 mt-0.5">{f.location}</div>
-                            </td>
-                            <td className="py-2.5 px-3 font-mono text-[11.5px] text-fg-2 hidden sm:table-cell">
-                              {f.cwe || '—'}
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              <VerificationBadge status={f.status} />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Right: Unified diff snippet preview */}
-                <div className="lg:col-span-2 p-4 sm:p-5 bg-ink-900/50">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[12.5px] font-medium text-fg-2">Proposed patch</span>
-                    <span className="font-mono text-[11px] text-fg-3">app/db.py</span>
-                  </div>
-                  <div className="rounded-lg border border-line bg-ink-950 overflow-hidden font-mono text-[12px] leading-[19px]">
-                    <div className="px-3 py-1.5 border-b border-line bg-ink-850 text-fg-3 text-[11px] flex items-center justify-between">
-                      <span>patch.diff</span>
-                      <span className="text-ai">security agent · 92%</span>
-                    </div>
-                    <pre className="p-3 overflow-x-auto">
-                      <div className="text-fg-3">--- a/app/db.py</div>
-                      <div className="text-fg-3">+++ b/app/db.py</div>
-                      <div className="text-ai">@@ -40,3 +40,3 @@</div>
-                      <div className="text-fg-2"> def get_user(cursor, email):</div>
-                      <div className="bg-bad/15 text-[#ffadb0] px-1 -mx-1">
-                        -    cursor.execute(f&quot;SELECT * FROM users WHERE email = &apos;&#123;email&#125;&apos;&quot;)
-                      </div>
-                      <div className="bg-ok/15 text-[#9be5bd] px-1 -mx-1">
-                        +    cursor.execute(&quot;SELECT * FROM users WHERE email = %s&quot;, (email,))
-                      </div>
-                      <div className="text-fg-2">     return cursor.fetchone()</div>
-                    </pre>
-                  </div>
-                </div>
-              </div>
+          {/* Works with */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 py-7 border-y border-white/[0.08]">
+            <span className="text-[15px] text-white/80">Works where your code lives</span>
+            <div className="flex flex-wrap items-center gap-x-12 gap-y-3 text-[14px] text-white/60">
+              <span className="inline-flex items-center gap-2.5">
+                <Github size={20} strokeWidth={1.5} /> GitHub
+              </span>
+              <span className="inline-flex items-center gap-2.5">
+                <FileCode2 size={20} strokeWidth={1.5} /> Python
+              </span>
+              <span className="inline-flex items-center gap-2.5">
+                <FileCode2 size={20} strokeWidth={1.5} /> TypeScript
+              </span>
+              <span className="inline-flex items-center gap-2.5">
+                <ShieldAlert size={20} strokeWidth={1.5} /> Semgrep
+              </span>
             </div>
           </div>
         </section>
 
-        {/* 4 LangGraph Agents */}
-        <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16">
-          <div className="max-w-2xl">
-            <h2 className="text-[22px] sm:text-[26px] font-semibold tracking-tight">Four specialised LangGraph agents</h2>
-            <p className="mt-2 text-[14px] text-fg-2">
-              Each analysis orchestrates focused agents alongside static rules, then merges and deduplicates findings
-              into a single reviewable report.
-            </p>
-          </div>
-          <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {AGENTS_CARDS.map((c) => {
-              const Icon = c.icon
-              return (
-                <div key={c.title} className="card p-5 flex flex-col">
-                  <div className={`size-9 rounded-lg border grid place-items-center ${c.bg}`}>
-                    <Icon size={17} className={c.accent} strokeWidth={1.75} />
-                  </div>
-                  <h3 className="mt-4 text-[14.5px] font-medium text-fg">{c.title}</h3>
-                  <p className="mt-1.5 text-[13px] leading-5 text-fg-2">{c.desc}</p>
-                </div>
-              )
-            })}
+        {/* Workflow */}
+        <section id="workflow" className="mx-auto max-w-[1200px] px-6 sm:px-10 pt-16 pb-24 scroll-mt-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <h2 className="text-[28px] sm:text-[34px] font-medium tracking-[-0.025em] leading-[1.15]">
+              From repository to a fix you can review
+            </h2>
+            <p className="text-[14px] text-[#8E8E93]">Agents propose. You decide.</p>
           </div>
 
-          {/* Additional platform capabilities */}
-          <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-            {PLATFORM_CARDS.map((c) => {
-              const Icon = c.icon
-              return (
-                <div key={c.title} className="card p-5 bg-ink-850">
-                  <div className="flex items-center gap-2.5">
-                    <Icon size={16} className="text-accent" strokeWidth={1.75} />
-                    <h3 className="text-[14px] font-medium text-fg">{c.title}</h3>
-                  </div>
-                  <p className="mt-2 text-[13px] leading-5 text-fg-2">{c.desc}</p>
-                </div>
-              )
-            })}
+          <div className="mt-10 grid grid-cols-1 lg:grid-cols-[1.65fr_1fr] gap-10 items-start">
+            <IdePreview step={step} />
+
+            <div>
+              <ul>
+                {STEPS.map((s, i) => {
+                  const active = i === step
+                  return (
+                    <li key={s.n} className="border-b border-white/[0.08]">
+                      <button
+                        type="button"
+                        onClick={() => setStep(i)}
+                        className="w-full flex items-start gap-5 py-6 text-left group"
+                        aria-pressed={active}
+                      >
+                        <span
+                          className={`grid place-items-center size-11 shrink-0 rounded-full border text-[13px] tabular-nums transition-colors duration-150 ${
+                            active ? 'border-white text-white' : 'border-white/25 text-white/50 group-hover:border-white/50'
+                          }`}
+                        >
+                          {s.n}
+                        </span>
+                        <span>
+                          <span
+                            className={`block text-[18px] font-medium tracking-[-0.01em] transition-colors duration-150 ${
+                              active ? 'text-white' : 'text-white/60 group-hover:text-white/80'
+                            }`}
+                          >
+                            {s.title}
+                          </span>
+                          <span className="mt-1.5 block text-[13px] leading-[1.5] text-[#8E8E93]">{s.desc}</span>
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              <Link
+                to={startTo}
+                className="mt-6 inline-flex items-center gap-3 text-[14px] text-white/80 hover:text-white transition-colors duration-150"
+              >
+                Run the demo analysis <ArrowUpRight size={16} strokeWidth={1.5} />
+              </Link>
+            </div>
           </div>
         </section>
 
-        {/* How it works */}
-        <section className="border-y border-line bg-ink-850/60">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 py-16">
-            <h2 className="text-[22px] sm:text-[26px] font-semibold tracking-tight">How it works</h2>
-            <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-5">
-              {STEPS.map((s) => (
-                <div key={s.n} className="card p-5">
-                  <div className="font-mono text-[12px] text-accent font-semibold">{s.n}</div>
-                  <h3 className="mt-2 text-[15px] font-medium text-fg">{s.title}</h3>
-                  <p className="mt-1.5 text-[13px] leading-5 text-fg-2">{s.desc}</p>
+        {/* Agents */}
+        <section id="agents" className="border-t border-white/[0.08] scroll-mt-8">
+          <div className="mx-auto max-w-[1200px] px-6 sm:px-10 py-24">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <h2 className="text-[28px] sm:text-[34px] font-medium tracking-[-0.025em] leading-[1.15]">
+                Four agents, each with one job
+              </h2>
+              <p className="text-[14px] text-[#8E8E93]">Orchestrated in parallel with LangGraph</p>
+            </div>
+            <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-t border-white/[0.08]">
+              {AGENTS.map(({ icon: Icon, title, desc }, i) => (
+                <div
+                  key={title}
+                  className={`py-8 lg:px-6 ${i > 0 ? 'lg:border-l' : 'lg:pl-0'} border-b lg:border-b-0 border-white/[0.08]`}
+                >
+                  <Icon size={18} strokeWidth={1.5} className="text-white/60" />
+                  <h3 className="mt-6 text-[17px] font-medium tracking-[-0.01em]">{title}</h3>
+                  <p className="mt-2 text-[13px] leading-[1.55] text-[#8E8E93]">{desc}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
+        {/* Platform */}
+        <section id="platform" className="border-t border-white/[0.08] scroll-mt-8">
+          <div className="mx-auto max-w-[1200px] px-6 sm:px-10 py-24 grid grid-cols-1 lg:grid-cols-[1fr_1.6fr] gap-12">
+            <h2 className="text-[28px] sm:text-[34px] font-medium tracking-[-0.025em] leading-[1.15]">
+              Built to be trusted
+              <br />
+              <span className="text-[#8E8E93]">with your code</span>
+            </h2>
+            <ul>
+              {PLATFORM.map(({ icon: Icon, title, desc }) => (
+                <li key={title} className="flex items-start gap-5 py-6 border-b border-white/[0.08] first:pt-0">
+                  <Icon size={18} strokeWidth={1.5} className="mt-0.5 text-white/60 shrink-0" />
+                  <div>
+                    <h3 className="text-[17px] font-medium tracking-[-0.01em]">{title}</h3>
+                    <p className="mt-1.5 text-[13px] leading-[1.55] text-[#8E8E93]">{desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
         {/* CTA */}
-        <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16">
-          <div className="card p-7 sm:p-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6 bg-ink-800 border-line-2">
-            <div>
-              <h2 className="text-[20px] sm:text-[24px] font-semibold tracking-tight">
-                Ready to inspect your first repository?
-              </h2>
-              <p className="mt-1.5 text-[13.5px] text-fg-2 max-w-xl">
-                Create an account in seconds or run the bundled vulnerable demo project to see every agent in action.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <Link to={isAuthenticated ? '/app' : '/register'} className="btn btn-primary btn-lg">
-                {isAuthenticated ? 'Go to dashboard' : 'Get started'} <ArrowRight size={16} />
-              </Link>
+        <section className="border-t border-white/[0.08]">
+          <div className="mx-auto max-w-[1200px] px-6 sm:px-10 py-28 flex flex-col lg:flex-row lg:items-end justify-between gap-10">
+            <h2 className="text-[34px] sm:text-[48px] font-medium tracking-[-0.03em] leading-[1.08]">
+              Point RepoWatch at a repository
+              <br />
+              <span className="text-[#8E8E93]">and see what it finds</span>
+            </h2>
+            <div className="flex items-center gap-6 shrink-0">
+              <PillLink to={startTo}>{isAuthenticated ? 'Analyse a repository' : 'Create free account'}</PillLink>
               {!isAuthenticated && (
-                <Link to="/login" className="btn btn-secondary btn-lg">
+                <Link to="/login" className="text-[14px] text-white/60 hover:text-white transition-colors duration-150">
                   Sign in
                 </Link>
               )}
@@ -330,18 +514,16 @@ export default function Landing() {
         </section>
       </main>
 
-      <footer className="border-t border-line py-8">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12.5px] text-fg-3">
-          <Logo />
-          <div className="flex items-center gap-5">
-            <Link to="/login" className="hover:text-fg">
-              Sign in
-            </Link>
-            <Link to="/register" className="hover:text-fg">
-              Create account
-            </Link>
-            <span>Read-only analysis · Human-verified patches</span>
-          </div>
+      <footer className="border-t border-white/[0.08]">
+        <div className="mx-auto max-w-[1200px] px-6 sm:px-10 py-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <span className="text-[16px] font-medium tracking-[-0.02em]">RepoWatch</span>
+          <nav className="flex flex-wrap items-center gap-8 text-[13px] text-white/50">
+            <a href="#workflow" className="hover:text-white transition-colors duration-150">How it works</a>
+            <a href="#agents" className="hover:text-white transition-colors duration-150">Agents</a>
+            <a href="#platform" className="hover:text-white transition-colors duration-150">Platform</a>
+            <Link to="/login" className="hover:text-white transition-colors duration-150">Sign in</Link>
+          </nav>
+          <span className="text-[13px] text-white/40">Read-only on your repositories</span>
         </div>
       </footer>
     </div>
