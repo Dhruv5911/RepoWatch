@@ -15,6 +15,7 @@ import {
   Star,
 } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
+import Select from '../components/Select'
 import FileTree from '../components/FileTree'
 import { InlineError } from '../components/EmptyState'
 import Spinner from '../components/Spinner'
@@ -260,18 +261,15 @@ export default function NewAnalysis() {
                     <label className="label flex items-center gap-1.5" htmlFor="branch-select">
                       <GitBranch size={13} className="text-accent" /> Branch
                     </label>
-                    <select
+                    <Select
                       id="branch-select"
-                      className="input rounded-xl"
                       value={branch}
-                      onChange={(e) => setBranch(e.target.value)}
-                    >
-                      {(repo.branches?.length ? repo.branches : [branch || 'main']).map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setBranch(val)}
+                      options={(repo.branches?.length ? repo.branches : [branch || 'main']).map((b) => ({
+                        value: b,
+                        label: b,
+                      }))}
+                    />
                   </div>
                 </div>
 

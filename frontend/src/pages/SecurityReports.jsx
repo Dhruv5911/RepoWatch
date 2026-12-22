@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Download, FileCode2, ShieldAlert } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
+import Select from '../components/Select'
 import StatCard from '../components/StatCard'
 import SeverityBadge from '../components/SeverityBadge'
 import { VerificationBadge } from '../components/Badges'
@@ -92,19 +93,17 @@ export default function SecurityReports() {
         issues.length > 0 && (
           <div className="flex items-center gap-2">
             {cwes.length > 0 && (
-              <select
-                className="input w-auto min-w-[130px] h-8 text-[12.5px]"
+              <Select
                 value={cweFilter}
-                onChange={(e) => setCweFilter(e.target.value)}
-                aria-label="Filter by CWE"
-              >
-                <option value="">All CWEs</option>
-                {cwes.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setCweFilter(val)}
+                ariaLabel="Filter by CWE"
+                className="min-w-[140px]"
+                buttonClassName="h-8 text-[12.5px]"
+                options={[
+                  { value: '', label: 'All CWEs' },
+                  ...cwes.map((c) => ({ value: c, label: c })),
+                ]}
+              />
             )}
             <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv}>
               <Download size={13} strokeWidth={1.5} /> Export CSV

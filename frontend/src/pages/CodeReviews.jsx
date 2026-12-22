@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileCode2, Search, ShieldCheck } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
+import Select from '../components/Select'
 import SeverityBadge from '../components/SeverityBadge'
 import { CategoryTag, SourceBadge, VerificationBadge } from '../components/Badges'
 import { IssueDetail } from '../components/IssueCard'
@@ -109,50 +110,56 @@ export default function CodeReviews() {
             className="input pl-8 h-8 text-[12.5px]"
           />
         </div>
-        <select className="input w-auto min-w-[160px]" value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)}>
-          <option value="">All repositories</option>
-          {repos.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.repository_name}
-            </option>
-          ))}
-        </select>
-        <select className="input w-auto min-w-[130px]" value={severity} onChange={(e) => setSeverity(e.target.value)}>
-          <option value="">All severities</option>
-          {SEVERITIES.map((s) => (
-            <option key={s} value={s}>
-              {capitalize(s)}
-            </option>
-          ))}
-        </select>
-        <select className="input w-auto min-w-[140px]" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">All categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {capitalize(c)}
-            </option>
-          ))}
-        </select>
-        <select className="input w-auto min-w-[130px]" value={language} onChange={(e) => setLanguage(e.target.value)}>
-          <option value="">All languages</option>
-          {languages.map((l) => (
-            <option key={l} value={l}>
-              {l}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input w-auto min-w-[150px]"
+        <Select
+          value={repositoryId}
+          onChange={(val) => setRepositoryId(val)}
+          ariaLabel="Filter by repository"
+          className="min-w-[180px]"
+          options={[
+            { value: '', label: 'All repositories' },
+            ...repos.map((r) => ({ value: String(r.id), label: r.repository_name })),
+          ]}
+        />
+        <Select
+          value={severity}
+          onChange={(val) => setSeverity(val)}
+          ariaLabel="Filter by severity"
+          className="min-w-[140px]"
+          options={[
+            { value: '', label: 'All severities' },
+            ...SEVERITIES.map((s) => ({ value: s, label: capitalize(s) })),
+          ]}
+        />
+        <Select
+          value={category}
+          onChange={(val) => setCategory(val)}
+          ariaLabel="Filter by category"
+          className="min-w-[150px]"
+          options={[
+            { value: '', label: 'All categories' },
+            ...CATEGORIES.map((c) => ({ value: c, label: capitalize(c) })),
+          ]}
+        />
+        <Select
+          value={language}
+          onChange={(val) => setLanguage(val)}
+          ariaLabel="Filter by language"
+          className="min-w-[140px]"
+          options={[
+            { value: '', label: 'All languages' },
+            ...languages.map((l) => ({ value: l, label: l })),
+          ]}
+        />
+        <Select
           value={verificationStatus}
-          onChange={(e) => setVerificationStatus(e.target.value)}
-        >
-          <option value="">All statuses</option>
-          {VERIFICATION.map((v) => (
-            <option key={v} value={v}>
-              {VERIFICATION_LABELS[v]}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => setVerificationStatus(val)}
+          ariaLabel="Filter by status"
+          className="min-w-[150px]"
+          options={[
+            { value: '', label: 'All statuses' },
+            ...VERIFICATION.map((v) => ({ value: v, label: VERIFICATION_LABELS[v] })),
+          ]}
+        />
         {hasFilters && (
           <button
             type="button"

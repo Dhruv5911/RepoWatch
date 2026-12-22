@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
+import Select from '../components/Select'
 import StatCard from '../components/StatCard'
 import Tabs from '../components/Tabs'
 import IssueCard from '../components/IssueCard'
@@ -371,38 +372,46 @@ export default function AnalysisDetail() {
               <div className="mt-4 space-y-3">
                 {/* Filter bar */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <select className="input w-auto min-w-[130px]" value={sevFilter} onChange={(e) => setSevFilter(e.target.value)}>
-                    <option value="">All severities</option>
-                    {SEVERITIES.map((s) => (
-                      <option key={s} value={s}>
-                        {capitalize(s)}
-                      </option>
-                    ))}
-                  </select>
-                  <select className="input w-auto min-w-[140px]" value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
-                    <option value="">All categories</option>
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {capitalize(c)}
-                      </option>
-                    ))}
-                  </select>
-                  <select className="input w-auto min-w-[130px]" value={langFilter} onChange={(e) => setLangFilter(e.target.value)}>
-                    <option value="">All languages</option>
-                    {languages.map((l) => (
-                      <option key={l} value={l}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
-                  <select className="input w-auto min-w-[130px]" value={srcFilter} onChange={(e) => setSrcFilter(e.target.value)}>
-                    <option value="">All sources</option>
-                    {SOURCES.map((s) => (
-                      <option key={s} value={s}>
-                        {capitalize(s)}
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    value={sevFilter}
+                    onChange={(val) => setSevFilter(val)}
+                    ariaLabel="Filter by severity"
+                    className="min-w-[140px]"
+                    options={[
+                      { value: '', label: 'All severities' },
+                      ...SEVERITIES.map((s) => ({ value: s, label: capitalize(s) })),
+                    ]}
+                  />
+                  <Select
+                    value={catFilter}
+                    onChange={(val) => setCatFilter(val)}
+                    ariaLabel="Filter by category"
+                    className="min-w-[150px]"
+                    options={[
+                      { value: '', label: 'All categories' },
+                      ...CATEGORIES.map((c) => ({ value: c, label: capitalize(c) })),
+                    ]}
+                  />
+                  <Select
+                    value={langFilter}
+                    onChange={(val) => setLangFilter(val)}
+                    ariaLabel="Filter by language"
+                    className="min-w-[140px]"
+                    options={[
+                      { value: '', label: 'All languages' },
+                      ...languages.map((l) => ({ value: l, label: l })),
+                    ]}
+                  />
+                  <Select
+                    value={srcFilter}
+                    onChange={(val) => setSrcFilter(val)}
+                    ariaLabel="Filter by source"
+                    className="min-w-[140px]"
+                    options={[
+                      { value: '', label: 'All sources' },
+                      ...SOURCES.map((s) => ({ value: s, label: capitalize(s) })),
+                    ]}
+                  />
                   {(sevFilter || catFilter || langFilter || srcFilter) && (
                     <button
                       type="button"

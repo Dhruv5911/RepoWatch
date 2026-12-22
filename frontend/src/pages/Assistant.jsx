@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bot, Cpu, FileCode2, MessageSquareCode, Send, Trash2, User } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
+import Select from '../components/Select'
 import Markdown from '../components/Markdown'
 import SeverityBadge from '../components/SeverityBadge'
 import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
@@ -190,24 +191,33 @@ export default function Assistant() {
       <div className="card p-3 flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
           <span className="text-[12.5px] text-fg-3">Repository</span>
-          <select className="input w-auto min-w-[200px]" value={repoId} onChange={(e) => setRepoId(e.target.value)}>
-            {repos.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.repository_name}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={repoId}
+            onChange={(val) => setRepoId(String(val))}
+            ariaLabel="Repository"
+            className="min-w-[230px]"
+            options={repos.map((r) => ({
+              value: String(r.id),
+              label: r.repository_name,
+              hint: r.primary_language || undefined,
+            }))}
+          />
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[12.5px] text-fg-3">Analysis</span>
-          <select className="input w-auto min-w-[180px]" value={analysisId} onChange={(e) => setAnalysisId(e.target.value)}>
-            <option value="">Latest</option>
-            {analyses.map((a) => (
-              <option key={a.id} value={a.id}>
-                #{a.id} · {a.branch || 'main'} ({a.status})
-              </option>
-            ))}
-          </select>
+          <Select
+            value={analysisId}
+            onChange={(val) => setAnalysisId(String(val))}
+            ariaLabel="Analysis"
+            className="min-w-[190px]"
+            options={[
+              { value: '', label: 'Latest' },
+              ...analyses.map((a) => ({
+                value: String(a.id),
+                label: `#${a.id} · ${a.branch || 'main'} (${a.status})`,
+              })),
+            ]}
+          />
         </div>
         {messages.length > 0 && (
           <button type="button" className="btn btn-ghost btn-sm ml-auto text-fg-3" onClick={clearConversation}>
