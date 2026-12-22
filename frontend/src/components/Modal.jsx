@@ -1,29 +1,44 @@
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
-export default function Modal({ open, onClose, title, children, footer, width = 'max-w-md' }) {
+function useOverlayBehavior(open, onClose) {
   useEffect(() => {
     if (!open) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const onKey = (e) => e.key === 'Escape' && onClose?.()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKey)
+    }
   }, [open, onClose])
+}
+
+export default function Modal({ open, onClose, title, children, footer, width = 'max-w-md' }) {
+  useOverlayBehavior(open, onClose)
 
   if (!open) return null
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60 anim-fade" onClick={onClose} />
-      <div role="dialog" aria-modal="true" className={`relative w-full ${width} card bg-ink-800 shadow-2xl anim-rise`}>
-        <div className="flex items-center justify-between px-5 h-12 border-b border-line">
-          <h2 className="text-[14px] font-medium">{title}</h2>
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm anim-fade" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={`relative w-full ${width} max-h-[85vh] rounded-2xl border border-white/[0.12] bg-[#0E0E11] shadow-[0_24px_64px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden anim-rise`}
+      >
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line shrink-0">
+          <h2 className="text-[14px] font-medium truncate">{title}</h2>
           <button className="btn btn-ghost btn-sm px-2" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
-        <div className="px-5 py-4 text-[13px] text-fg-2">{children}</div>
-        {footer && <div className="flex justify-end gap-2 px-5 py-3 border-t border-line">{footer}</div>}
+        <div className="px-5 py-4 text-[13px] text-fg-2 overflow-y-auto">{children}</div>
+        {footer && <div className="flex justify-end gap-2 px-5 py-3 border-t border-line shrink-0">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -49,26 +64,30 @@ export function ConfirmDialog({ open, title, message, confirmLabel = 'Delete', o
   )
 }
 
-export function Drawer({ open, onClose, title, children, width = 'max-w-3xl' }) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e) => e.key === 'Escape' && onClose?.()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+export function Drawer({ open, onClose, title, subtitle, children, width = 'max-w-2xl' }) {
+  useOverlayBehavior(open, onClose)
+
   if (!open) return null
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/55 anim-fade" onClick={onClose} />
-      <aside className={`relative h-full w-full ${width} bg-ink-850 border-l border-line flex flex-col anim-slide`}>
-        <div className="flex items-center justify-between px-5 h-14 border-b border-line shrink-0">
-          <h2 className="text-[14px] font-medium truncate">{title}</h2>
-          <button className="btn btn-ghost btn-sm px-2" onClick={onClose} aria-label="Close">
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm anim-fade" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={`relative w-full ${width} max-h-[85vh] rounded-2xl border border-white/[0.12] bg-[#0E0E11] shadow-[0_24px_64px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden anim-rise`}
+      >
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-[14px] font-medium truncate">{title}</h2>
+            {subtitle && <p className="text-[12px] text-fg-3 truncate mt-0.5">{subtitle}</p>}
+          </div>
+          <button className="btn btn-ghost btn-sm px-2 shrink-0" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
-      </aside>
-    </div>
+        <div className="overflow-y-auto p-5">{children}</div>
+      </div>
+    </div>,
+    document.body,
   )
 }
