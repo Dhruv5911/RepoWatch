@@ -18,7 +18,7 @@ export const SEVERITY_COLORS = {
   info: '#8a93a6',
 }
 
-export const CHART_COLORS = ['#3d7eff', '#5ec8d8', '#4cc38a', '#e6c14a', '#f08c3a', '#7a8296', '#8a93a6', '#f2555a']
+export const CHART_COLORS = ['#F5BB6C', '#e5e7eb', '#4cc38a', '#e6c14a', '#f08c3a', '#8E8E93', '#4f9cf0', '#f2555a']
 
 export const LANGUAGE_COLORS = {
   Python: '#3572A5',

@@ -148,8 +148,8 @@ export default function Overview() {
                 <AreaChart data={timeData} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gBugs" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#3d7eff" stopOpacity={0.25} />
-                      <stop offset="100%" stopColor="#3d7eff" stopOpacity={0} />
+                      <stop offset="0%" stopColor="#F5BB6C" stopOpacity={0.25} />
+                      <stop offset="100%" stopColor="#F5BB6C" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="gSec" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#f2555a" stopOpacity={0.2} />
@@ -159,9 +159,9 @@ export default function Overview() {
                   <CartesianGrid {...gridProps} />
                   <XAxis dataKey="label" {...axisProps} minTickGap={24} />
                   <YAxis {...axisProps} allowDecimals={false} />
-                  <Tooltip {...tooltipStyle} cursor={{ stroke: 'rgba(238,240,245,0.12)' }} />
-                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: '#a3a9b8' }} />
-                  <Area type="monotone" dataKey="bugs" name="Bugs" stroke="#3d7eff" strokeWidth={1.75} fill="url(#gBugs)" />
+                  <Tooltip {...tooltipStyle} cursor={{ stroke: 'rgba(255,255,255,0.12)' }} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: '#8E8E93' }} />
+                  <Area type="monotone" dataKey="bugs" name="Bugs" stroke="#F5BB6C" strokeWidth={1.75} fill="url(#gBugs)" />
                   <Area type="monotone" dataKey="security" name="Security" stroke="#f2555a" strokeWidth={1.75} fill="url(#gSec)" />
                 </AreaChart>
               </ResponsiveContainer>

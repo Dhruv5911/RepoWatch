@@ -4,28 +4,28 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Graphite neutral ramp for calm, long-session code review surfaces */
-  --color-ink-950: #0f0f10;
-  --color-ink-900: #141415;
-  --color-ink-850: #161618;
-  --color-ink-800: #19191b;
-  --color-ink-700: #232325;
-  --color-ink-600: #2c2c30;
-  --color-ink-500: #3a3a40;
+  /* RepoWatch near-black matte ramp matching the landing page */
+  --color-ink-950: #020202;
+  --color-ink-900: #050506;
+  --color-ink-850: #0A0A0C;
+  --color-ink-800: #0E0E11;
+  --color-ink-700: #16161A;
+  --color-ink-600: #202026;
+  --color-ink-500: #2E2E36;
 
-  --color-fg: #ededed;
-  --color-fg-2: #a1a1a6;
-  --color-fg-3: #85858b;
+  --color-fg: #FFFFFF;
+  --color-fg-2: #A1A1AA;
+  --color-fg-3: #8E8E93;
 
-  --color-line: rgb(237 237 237 / 0.08);
-  --color-line-2: rgb(237 237 237 / 0.14);
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-2: rgb(255 255 255 / 0.15);
 
-  /* Single cobalt accent + muted cyan marker for AI-generated attribution */
-  --color-accent: #3d7eff;
-  --color-accent-hover: #5590ff;
-  --color-accent-soft: rgb(61 126 255 / 0.12);
-  --color-ai: #5ec8d8;
-  --color-ai-soft: rgb(94 200 216 / 0.10);
+  /* Warm amber accent matching the sentinel visor */
+  --color-accent: #F5BB6C;
+  --color-accent-hover: #f7c988;
+  --color-accent-soft: rgb(245 187 108 / 0.12);
+  --color-ai: #F5BB6C;
+  --color-ai-soft: rgb(245 187 108 / 0.10);
 
   --color-sev-critical: #f2555a;
   --color-sev-high: #f08c3a;
@@ -82,8 +82,7 @@
     @apply h-11 px-5 text-[14px];
   }
   .btn-primary {
-    @apply bg-accent text-white hover:bg-accent-hover;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    @apply bg-white text-[#020202] hover:bg-[#e9e9ec];
   }
   .btn-secondary {
     @apply bg-ink-700 text-fg border border-line hover:bg-ink-600;

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
@@ -300,7 +300,32 @@ const PLATFORM = [
 export default function Landing() {
   const { isAuthenticated } = useAuth()
   const [step, setStep] = useState(2)
+  const [scrollP, setScrollP] = useState(0)
+  const heroRef = useRef(null)
   const startTo = isAuthenticated ? '/app/analyze' : '/register'
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let raf = 0
+    const onScroll = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const el = heroRef.current
+        if (!el) return
+        const rect = el.getBoundingClientRect()
+        // Progress 0 at hero rest -> 1 as hero scrolls upward past viewport top
+        const raw = Math.min(1, Math.max(0, -rect.top / 420))
+        setScrollP(raw)
+      })
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('scroll', onScroll)
+    }
+  }, [])
 
   return (
     <div className="min-h-screen bg-[#020202] text-white antialiased">
@@ -338,20 +363,52 @@ export default function Landing() {
             </h1>
           </div>
 
-          <div className="relative mt-8 lg:mt-0 lg:h-[600px]">
-            {/* Scene */}
+          <div ref={heroRef} className="relative mt-8 lg:mt-0 lg:h-[600px] overflow-hidden">
+            {/* Scene: sentinel parts open on scroll as the IDE workspace emerges */}
             <div className="relative lg:absolute lg:inset-0 flex justify-center pointer-events-none">
-              <img
-                src="/hero-sentinel.jpg"
-                alt="A black sentinel figure with a glowing amber visor, watching over code"
-                className="w-full max-w-[1100px] h-[320px] sm:h-[460px] lg:h-full object-cover object-top select-none"
+              <div
+                className="relative w-full max-w-[1100px] h-[320px] sm:h-[460px] lg:h-full"
                 style={{
                   WebkitMaskImage:
                     'radial-gradient(ellipse 60% 80% at 50% 40%, #000 55%, transparent 100%)',
                   maskImage: 'radial-gradient(ellipse 60% 80% at 50% 40%, #000 55%, transparent 100%)',
                 }}
-                draggable="false"
-              />
+              >
+                {/* Warm amber core reveal inside the sentinel */}
+                <div
+                  className="hidden lg:block absolute inset-0"
+                  style={{
+                    opacity: Math.min(0.65, scrollP * 1.4),
+                    background:
+                      'radial-gradient(circle at 50% 42%, rgba(245,187,108,0.22) 0%, rgba(245,187,108,0.04) 36%, transparent 65%)',
+                  }}
+                />
+                {/* Left half */}
+                <img
+                  src="/hero-sentinel.jpg"
+                  alt="A black sentinel figure with a glowing amber visor, watching over code"
+                  className="absolute inset-0 w-full h-full object-cover object-top select-none will-change-transform"
+                  style={{
+                    clipPath: 'inset(0 50% 0 0)',
+                    transform: `translate3d(${-scrollP * 84}px, 0, 0) scale(${1 + scrollP * 0.16})`,
+                    opacity: 1 - scrollP * 0.9,
+                  }}
+                  draggable="false"
+                />
+                {/* Right half */}
+                <img
+                  src="/hero-sentinel.jpg"
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover object-top select-none will-change-transform"
+                  style={{
+                    clipPath: 'inset(0 0 0 50%)',
+                    transform: `translate3d(${scrollP * 84}px, 0, 0) scale(${1 + scrollP * 0.16})`,
+                    opacity: 1 - scrollP * 0.9,
+                  }}
+                  draggable="false"
+                />
+              </div>
             </div>
 
             {/* Left copy */}
@@ -401,7 +458,13 @@ export default function Landing() {
             <p className="text-[14px] text-[#8E8E93]">Agents propose. You decide.</p>
           </div>
 
-          <div className="mt-10 grid grid-cols-1 lg:grid-cols-[1.65fr_1fr] gap-10 items-start">
+          <div
+            className="mt-10 grid grid-cols-1 lg:grid-cols-[1.65fr_1fr] gap-10 items-start will-change-transform"
+            style={{
+              transform: `translate3d(0, ${(1 - scrollP) * 20}px, 0) scale(${0.94 + scrollP * 0.06})`,
+              opacity: 0.72 + scrollP * 0.28,
+            }}
+          >
             <IdePreview step={step} />
 
             <div>
