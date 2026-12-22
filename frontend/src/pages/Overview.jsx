@@ -72,7 +72,7 @@ export default function Overview() {
   const header = (
     <PageHeader
       title="Overview"
-      description="Findings across the latest completed analysis of each repository."
+      description="Findings across the latest completed analysis of each repository"
       actions={
         <Link to="/app/analyze" className="btn btn-primary">
           <Plus size={15} /> New analysis

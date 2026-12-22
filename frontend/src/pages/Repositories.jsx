@@ -24,7 +24,7 @@ export default function Repositories() {
   const header = (
     <PageHeader
       title="Repositories"
-      description="Repositories you have analysed, with their latest scan status and quality score."
+      description="Repositories you have analysed, with their latest scan status and score"
       actions={
         <>
           <DemoButton />

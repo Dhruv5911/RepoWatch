@@ -88,7 +88,7 @@ export default function SecurityReports() {
   const header = (
     <PageHeader
       title="Security reports"
-      description="Security findings across all analysed repositories, grouped by severity, CWE, and repository."
+      description="Security findings across all analysed repositories, grouped by severity and CWE"
       actions={
         issues.length > 0 && (
           <div className="flex items-center gap-2">

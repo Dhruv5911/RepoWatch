@@ -93,7 +93,7 @@ export default function Settings() {
 
   return (
     <div className="anim-rise max-w-3xl space-y-5">
-      <PageHeader title="Settings" description="Manage your profile, GitHub access token, and inspect backend capabilities." />
+      <PageHeader title="Settings" description="Manage your profile, GitHub token, Gemini API key, and backend status" />
 
       {/* Profile */}
       <section className="card p-5 space-y-4">
@@ -196,7 +196,7 @@ export default function Settings() {
         </div>
 
         <p className="text-[13px] text-fg-2 leading-5">
-          Enables the four LangGraph AI agents (bug, security, test generation, code explanation) and AI-powered RAG
+          Enables the four LangGraph AI agents (bug, security, test generation, code explanation) and repository-aware
           assistant answers. Encrypted server-side (Fernet) and never returned to the browser.
         </p>
 

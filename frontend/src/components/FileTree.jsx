@@ -130,7 +130,7 @@ function FileNode({ file, depth, selected, toggleMany, selectable }) {
       <span className={`text-[13px] font-mono truncate ${on ? 'text-fg' : 'text-fg-2'}`}>{file.name}</span>
       <span className="ml-auto flex items-center gap-2 shrink-0 text-[11px] text-fg-3">
         {disabled ? (
-          <span className="italic">{SKIP_LABELS[file.skip_reason] || file.skip_reason || 'skipped'}</span>
+          <span className="font-mono text-[11px] text-fg-3">{SKIP_LABELS[file.skip_reason] || file.skip_reason || 'skipped'}</span>
         ) : (
           <>
             {file.language && <span>{file.language}</span>}

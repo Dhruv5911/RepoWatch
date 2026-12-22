@@ -137,7 +137,7 @@ export default function Assistant() {
   const header = (
     <PageHeader
       title="AI assistant"
-      description="Ask questions grounded in retrieved code chunks and findings from your repository."
+      description="Ask questions grounded in retrieved code chunks and findings from your repository"
       actions={
         lastMode && (
           <span

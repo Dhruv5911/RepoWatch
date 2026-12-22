@@ -166,7 +166,7 @@ export default function NewAnalysis() {
     <div className="anim-rise">
       <PageHeader
         title="New analysis"
-        description="Inspect a GitHub repository, pick a branch and file scope, and launch RepoWatch agents."
+        description="Inspect a GitHub repository, pick a branch and file scope, and launch agents"
         actions={
           <button
             type="button"
@@ -187,7 +187,7 @@ export default function NewAnalysis() {
           {/* Step 1: Repository URL */}
           <div className="card p-5">
             <div className="flex items-center gap-2 text-[13px] font-medium text-fg mb-3">
-              <span className="size-5 rounded-full bg-accent-soft text-accent text-[11px] font-semibold grid place-items-center">
+              <span className="size-5 rounded-full bg-accent-soft text-accent text-[11px] font-medium grid place-items-center">
                 1
               </span>
               Repository URL
@@ -228,7 +228,7 @@ export default function NewAnalysis() {
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-[16px] font-semibold text-fg">{repo.full_name}</h2>
+                      <h2 className="text-[16px] font-medium text-fg">{repo.full_name}</h2>
                       <span className="tag border-line bg-ink-700 text-fg-2">
                         {repo.private ? <Lock size={11} /> : <Globe size={11} />}
                         {repo.private ? 'Private' : 'Public'}
@@ -303,7 +303,7 @@ export default function NewAnalysis() {
           {repo && (
             <div className="card p-5 space-y-6 anim-rise">
               <div className="flex items-center gap-2 text-[13px] font-medium text-fg">
-                <span className="size-5 rounded-full bg-accent-soft text-accent text-[11px] font-semibold grid place-items-center">
+                <span className="size-5 rounded-full bg-accent-soft text-accent text-[11px] font-medium grid place-items-center">
                   2
                 </span>
                 Scope &amp; agents
