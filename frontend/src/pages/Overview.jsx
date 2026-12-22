@@ -255,7 +255,7 @@ export default function Overview() {
           <AnalysesTable analyses={s.recent_analyses || []} />
         </div>
 
-        {/* Agent Pipeline & Quick-Ask Card */}
+        {/* Animated LangGraph Pipeline & Quick-Ask Card */}
         <div className="card p-5 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center justify-between">
@@ -267,25 +267,47 @@ export default function Overview() {
                 Run <ArrowUpRight size={12} />
               </Link>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              {[
-                { icon: Bug, name: 'Bug agent', tag: 'Logic & leaks' },
-                { icon: ShieldAlert, name: 'Security', tag: 'CWE & secrets' },
-                { icon: FlaskConical, name: 'Test gen', tag: 'Edge cases' },
-                { icon: FileText, name: 'Explainer', tag: 'Refactors' },
-              ].map(({ icon: Icon, name, tag }) => (
-                <div key={name} className="rounded-xl border border-white/[0.08] bg-[#050506] p-3">
-                  <Icon size={15} strokeWidth={1.5} className="text-accent" />
-                  <div className="mt-2 text-[12.5px] font-medium text-fg">{name}</div>
-                  <div className="text-[11.5px] text-fg-3">{tag}</div>
-                </div>
-              ))}
+
+            {/* Node-graph with animated bezier connector wires */}
+            <div className="relative mt-4">
+              <svg
+                className="pointer-events-none hidden sm:block absolute inset-0 w-full h-full"
+                viewBox="0 0 320 156"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <path d="M 148 34 C 160 34, 160 78, 172 78" fill="none" stroke="rgba(245,187,108,0.22)" strokeWidth="1.25" />
+                <path d="M 148 34 C 160 34, 160 78, 172 78" fill="none" stroke="#F5BB6C" strokeWidth="1.5" className="anim-flow" />
+                <path d="M 148 122 C 160 122, 160 78, 172 78" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="1.25" />
+                <path d="M 148 122 C 160 122, 160 78, 172 78" fill="none" stroke="#F5BB6C" strokeWidth="1.5" className="anim-flow" />
+              </svg>
+
+              <div className="grid grid-cols-2 gap-2.5 relative">
+                {[
+                  { icon: Bug, name: 'Bug agent', tag: 'Logic & leaks' },
+                  { icon: ShieldAlert, name: 'Security', tag: 'CWE & secrets' },
+                  { icon: FlaskConical, name: 'Test gen', tag: 'Edge cases' },
+                  { icon: FileText, name: 'Explainer', tag: 'Refactors' },
+                ].map(({ icon: Icon, name, tag }) => (
+                  <div
+                    key={name}
+                    className="group rounded-xl border border-white/[0.08] bg-[#050506] p-3 transition-[transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-accent/40"
+                  >
+                    <div className="flex items-center justify-between">
+                      <Icon size={15} strokeWidth={1.5} className="text-accent" />
+                      <span className="size-1.5 rounded-full bg-white/20 group-hover:bg-accent transition-colors" />
+                    </div>
+                    <div className="mt-2 text-[12.5px] font-medium text-fg">{name}</div>
+                    <div className="text-[11.5px] text-fg-3">{tag}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
           <Link
             to="/app/assistant"
-            className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.1] bg-[#050506] px-3.5 py-3 hover:border-accent/40 transition-colors"
+            className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.1] bg-[#050506] px-3.5 py-3 hover:border-accent/40 transition-[border-color,transform] duration-200 hover:-translate-y-0.5"
           >
             <span className="inline-flex items-center gap-2.5 text-[13px] text-fg-2">
               <Bot size={16} strokeWidth={1.5} className="text-accent" />

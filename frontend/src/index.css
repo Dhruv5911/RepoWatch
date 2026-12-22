@@ -161,6 +161,16 @@
 .anim-stagger > *:nth-child(5) { animation-delay: 180ms; }
 .anim-stagger > *:nth-child(6) { animation-delay: 225ms; }
 
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.anim-flow {
+  stroke-dasharray: 4 8;
+  animation: flow-dash 1.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
