@@ -18,7 +18,7 @@ export default function Login() {
 
   const validate = () => {
     const e = {}
-    if (!/^\S+@\S+\.\S+$/.test(email)) e.email = 'Enter a valid email address'
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) e.email = 'Enter a valid email address'
     if (!password) e.password = 'Password is required'
     setErrors(e)
     return Object.keys(e).length === 0

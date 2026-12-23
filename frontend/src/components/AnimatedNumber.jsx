@@ -32,5 +32,6 @@ export default function AnimatedNumber({ value, decimals = 0, duration = 420 }) 
   }, [isNum, numeric, value, duration])
 
   if (!isNum) return <>{value}</>
-  return <>{Number(display).toFixed(decimals)}</>
+  const n = Number(display)
+  return <>{Number.isFinite(n) ? n.toFixed(decimals) : numeric.toFixed(decimals)}</>
 }

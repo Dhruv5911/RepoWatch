@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
 import { clearToken, getToken, setToken } from '../api/client'
 
@@ -8,10 +8,16 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [token, setTokenState] = useState(() => getToken())
   const [loading, setLoading] = useState(Boolean(getToken()))
+  const hydratedTokenRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
     if (!token) {
+      setLoading(false)
+      return
+    }
+    if (hydratedTokenRef.current === token) {
+      hydratedTokenRef.current = null
       setLoading(false)
       return
     }
@@ -34,6 +40,7 @@ export function AuthProvider({ children }) {
   }, [token])
 
   const handleAuth = useCallback((res) => {
+    hydratedTokenRef.current = res.access_token
     setToken(res.access_token)
     setUser(res.user)
     setTokenState(res.access_token)

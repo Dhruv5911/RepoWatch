@@ -31,6 +31,7 @@ export const deleteRepository = (id) => data(client.delete(`/repositories/${id}`
 // Analyses
 export const createAnalysis = (body) => data(client.post('/analyses', body))
 export const createDemoAnalysis = () => data(client.post('/analyses/demo'))
+export const scanSnippet = (body) => data(client.post('/analyses/snippet', body))
 export const listAnalyses = (repositoryId) =>
   data(client.get('/analyses', { params: clean({ repository_id: repositoryId }) }))
 export const getAnalysis = (id) => data(client.get(`/analyses/${id}`))

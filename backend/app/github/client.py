@@ -16,7 +16,7 @@ from fastapi import HTTPException
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.security.file_safety import classify_file, detect_language, looks_binary, normalize_repo_path
+from app.security.file_safety import classify_file, detect_language, is_sensitive, looks_binary, normalize_repo_path
 
 log = get_logger(__name__)
 
@@ -73,7 +73,7 @@ class RepoFile:
 
 
 class GitHubClient:
-    def __init__(self, token: str | None = None, timeout: float = 20.0):
+    def __init__(self, token: str | None = None, timeout: float = 20.0, use_server_fallback: bool = True):
         settings = get_settings()
         self.settings = settings
         headers = {
@@ -81,7 +81,7 @@ class GitHubClient:
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "RepoWatch",
         }
-        tok = token or settings.github_token
+        tok = token if not use_server_fallback else (token or settings.github_token)
         if tok:
             headers["Authorization"] = f"Bearer {tok}"
         self._client = httpx.Client(base_url=settings.github_api_url, headers=headers, timeout=timeout)
@@ -99,6 +99,8 @@ class GitHubClient:
     def _get(self, path: str, params: dict | None = None) -> httpx.Response:
         try:
             resp = self._client.get(path, params=params)
+        except UnicodeEncodeError:
+            raise GitHubError(status_code=400, detail="GitHub token contains invalid characters.")
         except httpx.HTTPError as exc:
             log.warning("GitHub request failed: %s", exc)
             raise GitHubError(status_code=502, detail="Could not reach GitHub. Check your network connection.")
@@ -183,20 +185,37 @@ class GitHubClient:
             validate_branch(br)
             url = f"https://github.com/{ref.owner}/{ref.name}/archive/refs/heads/{quote(br, safe='/')}.zip"
             try:
-                resp = httpx.get(url, timeout=30.0, follow_redirects=True, headers={"User-Agent": "RepoWatch"})
+                with httpx.stream("GET", url, timeout=30.0, follow_redirects=True, headers={"User-Agent": "RepoWatch"}) as resp:
+                    if resp.status_code != 200:
+                        continue
+                    buf = bytearray()
+                    too_big = False
+                    for chunk in resp.iter_bytes(chunk_size=65536):
+                        buf.extend(chunk)
+                        if len(buf) > max_bytes:
+                            too_big = True
+                            break
+                    if not too_big:
+                        return br, bytes(buf)
             except httpx.HTTPError:
                 continue
-            if resp.status_code == 200 and len(resp.content) <= max_bytes:
-                return br, resp.content
         raise GitHubError(status_code=429, detail="GitHub API rate limit reached. Add a GitHub token in Settings or try later.")
 
-    def get_archive_files(self, ref: RepoRef, branch: str | None) -> tuple[str, list[RepoFile], dict[str, str]]:
+    def get_archive_files(
+        self, ref: RepoRef, branch: str | None, load_contents: bool = True
+    ) -> tuple[str, list[RepoFile], dict[str, str]]:
         """Download public branch zip in memory and return (branch, RepoFile list, {path: text})."""
         br, raw_zip = self._fetch_public_archive(ref, branch)
         files: list[RepoFile] = []
         texts: dict[str, str] = {}
         max_size = self.settings.max_file_size_bytes
-        with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+        max_total = self.settings.max_total_bytes * 2
+        total_read = 0
+        try:
+            zf_ctx = zipfile.ZipFile(io.BytesIO(raw_zip))
+        except zipfile.BadZipFile:
+            raise GitHubError(status_code=502, detail="GitHub returned an invalid repository archive.")
+        with zf_ctx as zf:
             for info in zf.infolist():
                 if info.is_dir():
                     continue
@@ -209,23 +228,26 @@ class GitHubClient:
                 ok, reason = classify_file(path, info.file_size, max_size)
                 lang = detect_language(path)
                 files.append(RepoFile(path, info.file_size, "archive", lang, ok, reason))
-                if ok and info.file_size <= max_size:
-                    data = zf.read(info.filename)
-                    if not looks_binary(data):
-                        texts[path] = data.decode("utf-8", errors="replace")
+                if load_contents and ok and total_read < max_total:
+                    with zf.open(info) as fp:
+                        data = fp.read(max_size + 1)
+                    if len(data) > max_size or looks_binary(data):
+                        continue
+                    total_read += len(data)
+                    texts[path] = data.decode("utf-8", errors="replace")
         files.sort(key=lambda f: f.path)
         return br, files, texts
 
-    def get_tree(self, ref: RepoRef, branch: str) -> tuple[list[RepoFile], bool]:
+    def get_tree(self, ref: RepoRef, branch: str, allow_archive_fallback: bool = True) -> tuple[list[RepoFile], bool]:
         validate_branch(branch)
         try:
             data = self._get(
                 f"/repos/{ref.owner}/{ref.name}/git/trees/{quote(branch, safe='')}", params={"recursive": "1"}
             ).json()
         except GitHubError as exc:
-            if exc.status_code != 429:
+            if not allow_archive_fallback or exc.status_code != 429:
                 raise
-            _, files, _ = self.get_archive_files(ref, branch)
+            _, files, _ = self.get_archive_files(ref, branch, load_contents=False)
             return files, False
         files: list[RepoFile] = []
         max_size = self.settings.max_file_size_bytes
@@ -246,7 +268,12 @@ class GitHubClient:
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
             return None
         data = self._get(f"/repos/{ref.owner}/{ref.name}/git/blobs/{sha}").json()
-        raw = base64.b64decode(data.get("content", "")) if data.get("encoding") == "base64" else b""
+        if data.get("encoding") != "base64":
+            return None
+        try:
+            raw = base64.b64decode(data.get("content") or "")
+        except (ValueError, TypeError):
+            return None
         if looks_binary(raw):
             return None
         return raw.decode("utf-8", errors="replace")
@@ -269,17 +296,37 @@ class GitHubClient:
     def get_file(self, ref: RepoRef, branch: str, path: str) -> dict:
         validate_branch(branch)
         path = normalize_repo_path(path)
+        if is_sensitive(path):
+            raise GitHubError(status_code=403, detail="This file is not viewable (sensitive).")
         ok, reason = classify_file(path, 0, self.settings.max_file_size_bytes)
         if not ok and reason in ("sensitive", "binary"):
             raise GitHubError(status_code=403, detail=f"This file is not viewable ({reason}).")
-        data = self._get(
-            f"/repos/{ref.owner}/{ref.name}/contents/{quote(path)}", params={"ref": branch}
-        ).json()
+        try:
+            data = self._get(
+                f"/repos/{ref.owner}/{ref.name}/contents/{quote(path)}", params={"ref": branch}
+            ).json()
+        except GitHubError as exc:
+            if exc.status_code != 429:
+                raise
+            text = self.get_raw_file_text(ref, branch, path)
+            if text is None:
+                raise
+            return {
+                "path": path,
+                "language": detect_language(path),
+                "size": len(text.encode("utf-8", errors="ignore")),
+                "content": text,
+            }
         if isinstance(data, list) or data.get("type") != "file":
             raise GitHubError(status_code=422, detail="Path is not a file")
         if int(data.get("size", 0)) > self.settings.max_file_size_bytes:
             raise GitHubError(status_code=413, detail="File is larger than the configured size limit")
-        raw = base64.b64decode(data.get("content", ""))
+        if data.get("encoding") != "base64":
+            raise GitHubError(status_code=422, detail="Unsupported file encoding")
+        try:
+            raw = base64.b64decode(data.get("content") or "")
+        except (ValueError, TypeError):
+            raise GitHubError(status_code=502, detail="Could not decode file content from GitHub")
         if looks_binary(raw):
             raise GitHubError(status_code=422, detail="Binary files cannot be displayed")
         return {"path": path, "language": detect_language(path), "size": len(raw),

@@ -69,21 +69,22 @@ export default function NewAnalysis() {
     }
   }
 
-  // Auto-inspect if ?url= is prefilled with a valid GitHub URL
+  // Auto-inspect whenever ?url= query param changes to a valid GitHub URL
   useEffect(() => {
     if (initialUrl && GITHUB_URL_RE.test(initialUrl.trim())) {
+      setUrl(initialUrl)
       handleInspect(null, initialUrl)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [initialUrl])
 
-  // Fetch file tree whenever repo or branch changes
+  // Fetch file tree whenever inspected repo or branch changes
   useEffect(() => {
     if (!repo || !branch) return
     let cancelled = false
     setTreeLoading(true)
     setTreeError('')
-    getRepoTree(repo.html_url || url.trim(), branch)
+    getRepoTree(repo.html_url, branch)
       .then((res) => {
         if (!cancelled) {
           setTree(res)
@@ -99,7 +100,7 @@ export default function NewAnalysis() {
     return () => {
       cancelled = true
     }
-  }, [repo, branch, url])
+  }, [repo, branch])
 
   const langEntries = useMemo(() => {
     if (!repo?.languages) return []
@@ -416,8 +417,6 @@ export default function NewAnalysis() {
                   })}
                 </div>
               </div>
-
-              {startError && <InlineError message={startError} />}
             </div>
           )}
         </div>
@@ -482,6 +481,8 @@ export default function NewAnalysis() {
               <dd className="font-mono text-[12px] text-accent tabular-nums">{agents.size} / 4</dd>
             </div>
           </dl>
+
+          {startError && <InlineError message={startError} />}
 
           {repo ? (
             <button

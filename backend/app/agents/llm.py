@@ -15,13 +15,17 @@ T = TypeVar("T", bound=BaseModel)
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.I | re.S)
 
 
-def _client(api_key: str | None = None):
+def _client(api_key: str | None = None, strict_key: bool = False):
     settings = get_settings()
-    key = (api_key or settings.gemini_api_key or "").strip()
+    key = (api_key if strict_key else (api_key or settings.gemini_api_key) or "").strip()
     if not key:
         return None
     from google import genai
-    return genai.Client(api_key=key)
+    from google.genai import types
+    return genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(timeout=settings.llm_timeout_seconds * 1000),
+    )
 
 
 def _call_with_fallback(client, primary_model: str, fallback_model: str, call_fn):
@@ -45,7 +49,7 @@ def _call_with_fallback(client, primary_model: str, fallback_model: str, call_fn
 def validate_api_key(api_key: str) -> None:
     """Verify that a Gemini API key is accepted by the API."""
     settings = get_settings()
-    client = _client(api_key)
+    client = _client(api_key, strict_key=True)
     if client is None:
         raise ValueError("Empty API key")
     _call_with_fallback(

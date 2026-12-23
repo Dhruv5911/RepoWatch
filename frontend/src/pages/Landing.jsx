@@ -306,7 +306,10 @@ export default function Landing() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setScrollP(1)
+      return
+    }
     let raf = 0
     const onScroll = () => {
       cancelAnimationFrame(raf)

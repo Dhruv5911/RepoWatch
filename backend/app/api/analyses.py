@@ -1,24 +1,49 @@
-"""Analysis creation, demo analysis, polling, issues/tests sub-resources, and deletion."""
+"""Analysis creation, demo analysis, snippet scanner, polling, issues/tests sub-resources, and deletion."""
+from collections import defaultdict
+import time
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.agents.graph import _convert_issue
+from app.agents.llm import generate_structured
+from app.agents.schemas import IssueBatchOutput
+from app.analysis.patterns import analyze_patterns
 from app.analysis.pipeline import run_analysis_job
+from app.analysis.python_ast import analyze_python
+from app.analysis.scoring import deduplicate, make_patch, quality_score
+from app.analysis.types import SourceFile
 from app.api.serializers import serialize_analysis_detail, serialize_analysis_summary, serialize_issue
 from app.authentication.dependencies import get_current_user
 from app.authentication.security import decrypt_secret
 from app.core.config import get_settings
 from app.core.rate_limit import analysis_limiter
-from app.database.models import Analysis, GeneratedTest, Issue, Repository, User
+from app.database.models import Analysis, CodeChunk, GeneratedTest, Issue, Repository, User
 from app.database.session import get_db
 from app.github.client import GitHubClient, parse_github_url
-from app.schemas import ALL_AGENTS, AnalysisCreate, AnalysisDetail, AnalysisSummary, GeneratedTestOut, IssueOut
+from app.schemas import (
+    ALL_AGENTS, AnalysisCreate, AnalysisDetail, AnalysisSummary,
+    GeneratedTestOut, IssueOut, SnippetScanRequest, SnippetScanResponse,
+)
 from app.security.file_safety import normalize_repo_path
 from app.testing.demo_repo import DEMO_FILES, DEMO_LANGUAGE, DEMO_REPO_NAME, DEMO_REPO_URL
 
 router = APIRouter(prefix="/analyses", tags=["Analyses"])
+
+_SNIPPET_EXT = {
+    "Python": "snippet.py",
+    "JavaScript": "snippet.js",
+    "TypeScript": "snippet.ts",
+    "Java": "Snippet.java",
+    "Go": "snippet.go",
+    "PHP": "snippet.php",
+    "Ruby": "snippet.rb",
+    "Dockerfile": "Dockerfile",
+    "YAML": "config.yml",
+}
 
 
 def _owned_analysis(db: Session, analysis_id: int, user_id: int) -> tuple[Analysis, Repository]:
@@ -58,14 +83,23 @@ def create_analysis(
             is_demo=False,
         )
         db.add(repo)
-        db.commit()
-        db.refresh(repo)
+        try:
+            db.commit()
+            db.refresh(repo)
+        except IntegrityError:
+            db.rollback()
+            repo = db.scalar(
+                select(Repository).where(Repository.user_id == user.id, Repository.github_url == ref.url)
+            )
+            if not repo:
+                raise
 
     settings = get_settings()
+    ai_ready = bool((decrypt_secret(user.gemini_key_encrypted) or settings.gemini_api_key or "").strip())
     analysis = Analysis(
         repository_id=repo.id,
         status="queued",
-        mode="ai" if settings.ai_enabled else "static_only",
+        mode="ai" if ai_ready else "static_only",
         branch=body.branch,
         requested_files=clean_paths,
         requested_agents=list(body.agents or ALL_AGENTS),
@@ -98,8 +132,16 @@ def create_demo_analysis(
             is_demo=True,
         )
         db.add(repo)
-        db.commit()
-        db.refresh(repo)
+        try:
+            db.commit()
+            db.refresh(repo)
+        except IntegrityError:
+            db.rollback()
+            repo = db.scalar(
+                select(Repository).where(Repository.user_id == user.id, Repository.github_url == DEMO_REPO_URL)
+            )
+            if not repo:
+                raise
 
     analysis = Analysis(
         repository_id=repo.id,
@@ -116,6 +158,93 @@ def create_demo_analysis(
     db.refresh(analysis)
     background_tasks.add_task(run_analysis_job, analysis.id)
     return serialize_analysis_detail(analysis, repo.repository_name)
+
+
+@router.post("/snippet", response_model=SnippetScanResponse, dependencies=[Depends(analysis_limiter)])
+def scan_snippet(
+    body: SnippetScanRequest,
+    user: User = Depends(get_current_user),
+):
+    """Run an instant in-memory static (+ optional Gemini AI) scan on a pasted code snippet.
+
+    Never persists snippet contents to disk and never executes submitted code.
+    """
+    t0 = time.monotonic()
+    language = body.language.strip() or "Python"
+    default_name = _SNIPPET_EXT.get(language, "snippet.txt")
+    raw_name = (body.filename or "").strip()
+    if raw_name:
+        try:
+            filename = normalize_repo_path(raw_name)
+        except ValueError:
+            filename = default_name
+    else:
+        filename = default_name
+
+    src = SourceFile(path=filename, language=language, content=body.code)
+    findings = []
+    if language == "Python":
+        findings.extend(analyze_python(src))
+    findings.extend(analyze_patterns(src))
+
+    settings = get_settings()
+    effective_key = (decrypt_secret(user.gemini_key_encrypted) or settings.gemini_api_key or "").strip()
+    mode = "static_only"
+    if body.use_ai and effective_key:
+        try:
+            numbered = "\n".join(f"{i:4d} | {line}" for i, line in enumerate(src.lines, start=1))
+            sys_prompt = (
+                "You are RepoWatch's fast inline code reviewer. Identify real bugs, logic errors, "
+                "and security vulnerabilities (with CWE when applicable) in the provided snippet. "
+                "Cite accurate 1-based line_number and provide concrete suggested_fix and fixed_code."
+            )
+            usr_prompt = f"=== FILE: {src.path} (language: {src.language}) ===\n{numbered}"
+            out = generate_structured(sys_prompt, usr_prompt, IssueBatchOutput, api_key=effective_key)
+            by_path = {src.path: src}
+            for raw in out.issues:
+                converted = _convert_issue(raw, by_path, "security", "security")
+                if converted:
+                    findings.append(converted)
+            mode = "ai"
+        except Exception:
+            mode = "static_only"
+
+    deduped = deduplicate(findings)
+    total_lines = len(src.lines)
+    score = quality_score(deduped, 1, total_lines)
+    duration_ms = int((time.monotonic() - t0) * 1000)
+
+    serialized = [
+        {
+            "title": f.title,
+            "file_path": f.file_path,
+            "line_number": f.line_number,
+            "end_line": f.end_line,
+            "severity": f.severity,
+            "category": f.category,
+            "description": f.description,
+            "code_snippet": f.code_snippet,
+            "suggested_fix": f.suggested_fix,
+            "fixed_code": f.fixed_code,
+            "patch": make_patch(f.file_path, f.code_snippet, f.fixed_code),
+            "language": f.language,
+            "source": f.source,
+            "agent": f.agent,
+            "confidence": f.confidence,
+            "cwe": f.cwe,
+            "ai_generated": f.source == "ai",
+        }
+        for f in deduped
+    ]
+    return SnippetScanResponse(
+        filename=filename,
+        language=language,
+        lines=total_lines,
+        mode=mode,
+        quality_score=score,
+        duration_ms=duration_ms,
+        issues=serialized,
+    )
 
 
 @router.get("", response_model=list[AnalysisSummary])
@@ -303,12 +432,25 @@ def compare_analysis(
     def sig(iss: Issue) -> tuple[str, str, str]:
         return (iss.file_path, iss.title, iss.category)
 
-    cur_map = {sig(i): i for i in current.issues}
-    base_map = {sig(i): i for i in baseline.issues}
+    cur_groups: dict[tuple[str, str, str], list[Issue]] = defaultdict(list)
+    base_groups: dict[tuple[str, str, str], list[Issue]] = defaultdict(list)
+    for i in sorted(current.issues, key=lambda x: x.line_number or 0):
+        cur_groups[sig(i)].append(i)
+    for i in sorted(baseline.issues, key=lambda x: x.line_number or 0):
+        base_groups[sig(i)].append(i)
 
-    new_keys = [k for k in cur_map if k not in base_map]
-    resolved_keys = [k for k in base_map if k not in cur_map]
-    unchanged = len(cur_map) - len(new_keys)
+    new_issues: list[Issue] = []
+    resolved_issues: list[Issue] = []
+    unchanged = 0
+    for k in set(cur_groups) | set(base_groups):
+        c_list = cur_groups.get(k, [])
+        b_list = base_groups.get(k, [])
+        common = min(len(c_list), len(b_list))
+        unchanged += common
+        if len(c_list) > common:
+            new_issues.extend(c_list[common:])
+        if len(b_list) > common:
+            resolved_issues.extend(b_list[common:])
 
     score_delta = None
     if current.quality_score is not None and baseline.quality_score is not None:
@@ -320,11 +462,11 @@ def compare_analysis(
         "baseline_created_at": baseline.created_at,
         "baseline_score": baseline.quality_score,
         "score_delta": score_delta,
-        "new_count": len(new_keys),
-        "resolved_count": len(resolved_keys),
+        "new_count": len(new_issues),
+        "resolved_count": len(resolved_issues),
         "unchanged_count": unchanged,
-        "new_issues": [serialize_issue(cur_map[k], repo) for k in new_keys[:20]],
-        "resolved_issues": [serialize_issue(base_map[k], repo) for k in resolved_keys[:20]],
+        "new_issues": [serialize_issue(i, repo) for i in new_issues[:20]],
+        "resolved_issues": [serialize_issue(i, repo) for i in resolved_issues[:20]],
     }
 
 
@@ -335,5 +477,6 @@ def delete_analysis(
     db: Session = Depends(get_db),
 ):
     a, _ = _owned_analysis(db, analysis_id, user.id)
+    db.execute(delete(CodeChunk).where(CodeChunk.analysis_id == a.id))
     db.delete(a)
     db.commit()

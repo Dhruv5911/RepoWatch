@@ -51,13 +51,18 @@ def run_semgrep(files: list[SourceFile], timeout: int = 180) -> list[Finding]:
             log.warning("Semgrep returned invalid JSON (exit %s)", proc.returncode)
             return []
 
+        raw_results = []
+        for r in data.get("results", []):
+            raw_path = Path(r.get("path", ""))
+            candidate = raw_path if raw_path.is_absolute() else (root / raw_path)
+            try:
+                rel = candidate.resolve().relative_to(root).as_posix()
+            except ValueError:
+                rel = raw_path.as_posix()
+            raw_results.append((rel, r))
+
     findings: list[Finding] = []
-    for r in data.get("results", []):
-        path = Path(r.get("path", ""))
-        try:
-            rel = path.resolve().relative_to(root).as_posix()
-        except ValueError:
-            rel = path.as_posix()
+    for rel, r in raw_results:
         src = by_path.get(rel)
         if src is None:
             continue

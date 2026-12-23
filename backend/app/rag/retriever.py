@@ -53,12 +53,18 @@ def index_repository_chunks(
     analysis_id: int,
     files: list[SourceFile],
     api_key: str | None = None,
+    commit: bool = True,
 ) -> int:
-    """Replace stored chunks for the repository with fresh ones from this analysis."""
-    db.execute(delete(CodeChunk).where(CodeChunk.repository_id == repository_id))
+    """Replace stored chunks for the repository with fresh ones from this analysis.
+
+    Computes embeddings before acquiring the DB delete/write lock so external HTTP
+    latency never locks SQLite or Postgres connections.
+    """
     chunks = chunk_files(files)[:300]
     if not chunks:
-        db.commit()
+        db.execute(delete(CodeChunk).where(CodeChunk.repository_id == repository_id))
+        if commit:
+            db.commit()
         return 0
 
     embeddings: list[list[float]] | None = None
@@ -69,6 +75,7 @@ def index_repository_chunks(
         if vecs and len(vecs) == len(texts):
             embeddings = vecs
 
+    db.execute(delete(CodeChunk).where(CodeChunk.repository_id == repository_id))
     for idx, c in enumerate(chunks):
         emb = embeddings[idx] if embeddings and idx < len(embeddings) else None
         db.add(CodeChunk(
@@ -80,7 +87,8 @@ def index_repository_chunks(
             content=c["content"],
             embedding=emb,
         ))
-    db.commit()
+    if commit:
+        db.commit()
     return len(chunks)
 
 
@@ -142,9 +150,12 @@ def retrieve_chunks(
     scored: list[tuple[CodeChunk, float]] = []
     for idx, c in enumerate(chunks):
         s = norm_bm25[idx]
-        if q_vec and c.embedding:
-            vec_s = max(0.0, _cosine(q_vec, c.embedding))
-            s = 0.55 * s + 0.45 * vec_s
+        if q_vec:
+            if c.embedding:
+                vec_s = max(0.0, _cosine(q_vec, c.embedding))
+                s = 0.55 * s + 0.45 * vec_s
+            else:
+                s = 0.55 * s
         # Boost if query mentions the file name directly
         if c.file_path.split("/")[-1].lower() in query.lower():
             s += 0.25
@@ -236,8 +247,19 @@ def answer_question(
         "RETRIEVED CODE CONTEXT:\n" + ("\n\n".join(context_blocks) or "None.") + "\n\n"
         "RELATED FINDINGS:\n" + ("\n".join(issue_lines) or "None.")
     )
-    contents = [{"role": t.role, "content": clean_text(t.content, 4000)} for t in history[-10:]]
-    contents.append({"role": "user", "content": clean_text(message, 4000)})
+    # Normalize turns for Gemini: drop empty content, strip leading assistant turns, merge consecutive roles.
+    raw_turns = [{"role": t.role, "content": clean_text(t.content, 4000)} for t in history[-10:]]
+    raw_turns.append({"role": "user", "content": clean_text(message, 4000)})
+    contents: list[dict] = []
+    for turn in raw_turns:
+        if not turn["content"]:
+            continue
+        if not contents and turn["role"] != "user":
+            continue
+        if contents and contents[-1]["role"] == turn["role"]:
+            contents[-1]["content"] += "\n\n" + turn["content"]
+        else:
+            contents.append(turn)
 
     try:
         answer = clean_text(generate_text(system_prompt, contents, api_key=effective_key), 12000)

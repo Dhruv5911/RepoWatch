@@ -14,11 +14,12 @@ import EmptyState, { ErrorState } from '../components/EmptyState'
 import { PageLoader } from '../components/Spinner'
 import { useAsync } from '../hooks/useAsync'
 import { listIssues } from '../api'
-import { SEVERITIES, SEVERITY_COLORS, capitalize } from '../lib/format'
+import { SEVERITIES, SEVERITY_COLORS, capitalize, downloadBlob } from '../lib/format'
 
 export default function SecurityReports() {
   const { data, error, loading, reload, setData } = useAsync(() => listIssues({ category: 'security' }), [])
   const [cweFilter, setCweFilter] = useState('')
+  const [sevScope, setSevScope] = useState('crit_high') // 'crit_high' | 'all'
   const [selected, setSelected] = useState(null)
 
   const issues = data || []
@@ -28,46 +29,46 @@ export default function SecurityReports() {
     return Array.from(s).sort()
   }, [issues])
 
+  const filtered = useMemo(
+    () => (cweFilter ? issues.filter((i) => i.cwe === cweFilter) : issues),
+    [issues, cweFilter],
+  )
+
   const sevData = useMemo(
     () =>
       SEVERITIES.map((sev) => ({
         key: sev,
         severity: capitalize(sev),
-        count: issues.filter((i) => i.severity === sev).length,
+        count: filtered.filter((i) => i.severity === sev).length,
       })),
-    [issues],
+    [filtered],
   )
 
-  const critHigh = useMemo(
+  const effectiveScope = cweFilter ? 'all' : sevScope
+  const visibleIssues = useMemo(
     () =>
-      issues.filter(
-        (i) => (i.severity === 'critical' || i.severity === 'high') && (!cweFilter || i.cwe === cweFilter),
-      ),
-    [issues, cweFilter],
+      effectiveScope === 'all'
+        ? filtered
+        : filtered.filter((i) => i.severity === 'critical' || i.severity === 'high'),
+    [filtered, effectiveScope],
   )
 
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
     const rows = [
       ['Severity', 'Title', 'Repository', 'File', 'Line', 'CWE', 'Status', 'Source'].join(','),
-      ...issues.map((i) =>
+      ...filtered.map((i) =>
         [i.severity, i.title, i.repository_name, i.file_path, i.line_number ?? '', i.cwe ?? '', i.verification_status, i.source]
           .map(esc)
           .join(','),
       ),
     ]
-    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'repowatch-security-report.csv'
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(rows.join('\n'), 'repowatch-security-report.csv', 'text/csv;charset=utf-8')
   }
 
   const repoCounts = useMemo(() => {
     const map = new Map()
-    for (const i of issues) {
+    for (const i of filtered) {
       const name = i.repository_name || `Repository #${i.repository_id}`
       const cur = map.get(name) || { name, total: 0, critical: 0, high: 0 }
       cur.total += 1
@@ -76,7 +77,7 @@ export default function SecurityReports() {
       map.set(name, cur)
     }
     return Array.from(map.values()).sort((a, b) => b.critical - a.critical || b.total - a.total)
-  }, [issues])
+  }, [filtered])
 
   const handleUpdated = (updated) => {
     setData((prev) => (prev || []).map((it) => (it.id === updated.id ? updated : it)))
@@ -150,7 +151,7 @@ export default function SecurityReports() {
       {header}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 anim-stagger">
-        <StatCard label="Total security issues" value={issues.length} icon={ShieldAlert} />
+        <StatCard label="Total security issues" value={filtered.length} icon={ShieldAlert} />
         <StatCard
           label="Critical"
           value={critCount}
@@ -204,11 +205,37 @@ export default function SecurityReports() {
       </div>
 
       <div className="card overflow-hidden">
-        <div className="flex items-center justify-between px-5 h-12 border-b border-line">
-          <h3 className="text-[14px] font-medium">Critical &amp; high security findings</h3>
-          <span className="text-[12px] text-fg-3 tabular-nums">{critHigh.length} findings</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 min-h-12 border-b border-line">
+          <h3 className="text-[14px] font-medium">
+            {effectiveScope === 'all' ? 'All security findings' : 'Critical & high security findings'}
+          </h3>
+          <div className="flex items-center gap-3">
+            {!cweFilter && (
+              <div className="inline-flex rounded-full border border-white/10 bg-[#050506] p-0.5 text-[11.5px]">
+                <button
+                  type="button"
+                  onClick={() => setSevScope('crit_high')}
+                  className={`px-2.5 py-1 rounded-full transition-colors ${
+                    sevScope === 'crit_high' ? 'bg-[#222228] text-white' : 'text-fg-3 hover:text-fg-2'
+                  }`}
+                >
+                  Crit &amp; High
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSevScope('all')}
+                  className={`px-2.5 py-1 rounded-full transition-colors ${
+                    sevScope === 'all' ? 'bg-[#222228] text-white' : 'text-fg-3 hover:text-fg-2'
+                  }`}
+                >
+                  All
+                </button>
+              </div>
+            )}
+            <span className="text-[12px] text-fg-3 tabular-nums">{visibleIssues.length} findings</span>
+          </div>
         </div>
-        {critHigh.length ? (
+        {visibleIssues.length ? (
           <div className="overflow-x-auto">
             <table className="table-base">
               <thead>
@@ -221,7 +248,7 @@ export default function SecurityReports() {
                 </tr>
               </thead>
               <tbody>
-                {critHigh.map((issue) => (
+                {visibleIssues.map((issue) => (
                   <tr
                     key={issue.id}
                     className="row-link"
@@ -254,7 +281,9 @@ export default function SecurityReports() {
           </div>
         ) : (
           <div className="px-5 py-8 text-center text-[13px] text-fg-3">
-            No critical or high severity security findings.
+            {effectiveScope === 'all'
+              ? 'No security findings match the selected CWE.'
+              : 'No critical or high severity security findings.'}
           </div>
         )}
       </div>

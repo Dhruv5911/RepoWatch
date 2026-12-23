@@ -30,6 +30,8 @@ const STATUS_STYLES = {
   skipped: 'border-line-2 bg-ink-700 text-fg-3',
   running: 'border-accent/35 bg-accent-soft text-accent',
   pending: 'border-line-2 bg-ink-700 text-fg-2',
+  approved: 'border-ok/30 bg-ok/10 text-ok',
+  rejected: 'border-bad/35 bg-bad/10 text-[#ff8a8d]',
 }
 
 export function StatusBadge({ status }) {

@@ -37,14 +37,14 @@ def me(user: User = Depends(get_current_user)):
     return user_out(user)
 
 
-@router.put("/github-token", response_model=UserOut)
+@router.put("/github-token", response_model=UserOut, dependencies=[Depends(auth_limiter)])
 def set_github_token(
     body: GitHubTokenRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     token = body.token.strip()
-    with GitHubClient(token=token) as gh:
+    with GitHubClient(token=token, use_server_fallback=False) as gh:
         login_name = gh.validate_token()
     if not login_name:
         raise HTTPException(status_code=400, detail="Could not verify GitHub token")
@@ -62,7 +62,7 @@ def delete_github_token(user: User = Depends(get_current_user), db: Session = De
     return user_out(user)
 
 
-@router.put("/gemini-key", response_model=UserOut)
+@router.put("/gemini-key", response_model=UserOut, dependencies=[Depends(auth_limiter)])
 def set_gemini_key(
     body: GeminiKeyRequest,
     user: User = Depends(get_current_user),

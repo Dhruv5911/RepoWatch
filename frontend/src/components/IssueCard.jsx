@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Bot, Check, ChevronRight, FileCode2, Wrench, XCircle } from 'lucide-react'
 import SeverityBadge from './SeverityBadge'
 import CodeBlock, { CopyButton } from './CodeBlock'
@@ -47,6 +48,11 @@ export function IssueDetail({ issue, onUpdated, onViewFile }) {
     { id: 'false_positive', label: 'False positive', icon: XCircle },
     { id: 'fixed', label: 'Mark fixed', icon: Wrench },
   ]
+
+  const askPrompt = `How should I fix "${issue.title}" in ${issue.file_path}${issue.line_number ? `:${issue.line_number}` : ''}${issue.cwe ? ` (${issue.cwe})` : ''}?`
+  const askHref = issue.repository_id
+    ? `/app/assistant?repo=${encodeURIComponent(issue.repository_id)}${issue.analysis_id ? `&analysis=${encodeURIComponent(issue.analysis_id)}` : ''}&prompt=${encodeURIComponent(askPrompt)}`
+    : null
 
   return (
     <div className="space-y-5">
@@ -143,13 +149,21 @@ export function IssueDetail({ issue, onUpdated, onViewFile }) {
               )
             })}
           </div>
-          {patchText && (
-            <CopyButton
-              text={patchText}
-              label={issue.patch ? 'Copy patch' : 'Copy fixed code'}
-              className="btn-secondary !text-fg"
-            />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {askHref && (
+              <Link to={askHref} className="btn btn-secondary btn-sm">
+                <Bot size={14} strokeWidth={1.6} className="text-accent" />
+                Ask AI
+              </Link>
+            )}
+            {patchText && (
+              <CopyButton
+                text={patchText}
+                label={issue.patch ? 'Copy patch' : 'Copy fixed code'}
+                className="btn-secondary !text-fg"
+              />
+            )}
+          </div>
         </div>
         <p className="mt-2.5 text-[12px] text-fg-3">
           Copy and apply changes yourself. RepoWatch never writes to your repository.

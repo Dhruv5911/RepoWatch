@@ -34,7 +34,7 @@ export default function Register() {
   const validate = () => {
     const e = {}
     if (form.name.trim().length < 2) e.name = 'Enter your name'
-    if (!/^\S+@\S+\.\S+$/.test(form.email)) e.email = 'Enter a valid email address'
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) e.email = 'Enter a valid email address'
     if (form.password.length < 8) e.password = 'Use at least 8 characters'
     if (form.confirm !== form.password) e.confirm = 'Passwords do not match'
     setErrors(e)

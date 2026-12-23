@@ -151,7 +151,7 @@ export default function Settings() {
             onChange={(e) => setPat(e.target.value)}
             required
           />
-          <button type="submit" className="btn btn-primary" disabled={savingPat || !pat.trim()}>
+          <button type="submit" className="btn btn-primary" disabled={savingPat || removingPat || !pat.trim()}>
             {savingPat ? (
               <>
                 <Spinner size={14} /> Validating…
@@ -165,7 +165,7 @@ export default function Settings() {
               type="button"
               className="btn btn-danger"
               onClick={removeToken}
-              disabled={removingPat}
+              disabled={removingPat || savingPat}
             >
               <Trash2 size={14} /> {removingPat ? 'Removing…' : 'Remove'}
             </button>
@@ -209,7 +209,7 @@ export default function Settings() {
             onChange={(e) => setGeminiKeyInput(e.target.value)}
             required
           />
-          <button type="submit" className="btn btn-primary" disabled={savingGemini || !geminiKey.trim()}>
+          <button type="submit" className="btn btn-primary" disabled={savingGemini || removingGemini || !geminiKey.trim()}>
             {savingGemini ? (
               <>
                 <Spinner size={14} /> Saving…
@@ -223,7 +223,7 @@ export default function Settings() {
               type="button"
               className="btn btn-danger"
               onClick={removeGemini}
-              disabled={removingGemini}
+              disabled={removingGemini || savingGemini}
             >
               <Trash2 size={14} /> {removingGemini ? 'Removing…' : 'Remove'}
             </button>
@@ -266,7 +266,11 @@ export default function Settings() {
             <div>
               <dt className="text-fg-3 text-[12px]">AI agents</dt>
               <dd className="text-fg mt-0.5">
-                {health.ai_enabled ? `Enabled (${health.model || 'Gemini'})` : 'Disabled (static_only)'}
+                {user?.has_gemini_key
+                  ? `Enabled (Personal key · ${health.model || 'Gemini'})`
+                  : health.ai_enabled
+                    ? `Enabled (${health.model || 'Gemini'})`
+                    : 'Disabled (static_only)'}
               </dd>
             </div>
             <div>

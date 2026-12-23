@@ -31,6 +31,8 @@ class RawTest(BaseModel):
 
 
 class TestBatchOutput(BaseModel):
+    __test__ = False
+
     tests: list[RawTest] = Field(default_factory=list)
     coverage_gaps: list[RawIssue] = Field(
         default_factory=list,

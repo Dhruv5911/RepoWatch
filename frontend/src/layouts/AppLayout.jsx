@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import {
   ArrowUpRight,
   Bot,
+  Code2,
   FolderGit2,
   LayoutDashboard,
   ListChecks,
@@ -23,6 +24,7 @@ const RAIL_ITEMS = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/app/repositories', label: 'Repositories', icon: FolderGit2 },
   { to: '/app/analyze', label: 'New analysis', icon: Plus },
+  { to: '/app/quick-scan', label: 'Quick scan', icon: Code2 },
   { to: '/app/reviews', label: 'Code reviews', icon: ListChecks },
   { to: '/app/security', label: 'Security reports', icon: ShieldAlert },
   { to: '/app/assistant', label: 'AI assistant', icon: Bot },

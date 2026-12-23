@@ -38,7 +38,7 @@ function Checkbox({ checked, indeterminate, disabled, onChange, label }) {
     <input
       type="checkbox"
       aria-label={label}
-      className="size-3.5 rounded accent-[#3d7eff] cursor-pointer disabled:cursor-not-allowed"
+      className="size-3.5 rounded accent-accent cursor-pointer disabled:cursor-not-allowed"
       checked={checked}
       disabled={disabled}
       ref={(el) => el && (el.indeterminate = Boolean(indeterminate))}

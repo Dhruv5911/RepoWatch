@@ -22,11 +22,25 @@ def quality_score(findings: list[Finding], files: int, total_lines: int) -> floa
     return round(100 * math.exp(-penalty / capacity), 1)
 
 
-def _verification_ok(self: Finding) -> bool:  # findings marked as false positive don't count
-    return getattr(self, "verification_status", "unverified") != "false_positive"
+def _verification_ok(self: Finding) -> bool:  # findings marked as false positive or fixed don't count
+    return getattr(self, "verification_status", "unverified") not in ("false_positive", "fixed")
 
 
 Finding.verification_status_ok = _verification_ok  # type: ignore[attr-defined]
+
+
+def recompute_quality_score(issues: list, files: int, total_lines: int) -> float:
+    """Recompute the 0–100 score directly from persisted ORM Issue rows."""
+    if files == 0:
+        return 0.0
+    penalty = sum(
+        SEVERITY_WEIGHT.get(iss.severity, 1.0)
+        for iss in issues
+        if getattr(iss, "verification_status", "unverified") not in ("false_positive", "fixed")
+    )
+    kloc = max(total_lines / 1000, 0.2)
+    capacity = 25 + 30 * math.sqrt(kloc) + 2 * files
+    return round(100 * math.exp(-penalty / capacity), 1)
 
 
 def deduplicate(findings: list[Finding]) -> list[Finding]:

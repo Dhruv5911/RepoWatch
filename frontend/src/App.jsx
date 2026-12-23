@@ -8,6 +8,7 @@ import Register from './pages/Register'
 import Overview from './pages/Overview'
 import Repositories from './pages/Repositories'
 import NewAnalysis from './pages/NewAnalysis'
+import QuickScan from './pages/QuickScan'
 import AnalysisDetail from './pages/AnalysisDetail'
 import CodeReviews from './pages/CodeReviews'
 import SecurityReports from './pages/SecurityReports'
@@ -65,6 +66,7 @@ export default function App() {
         <Route index element={<Overview />} />
         <Route path="repositories" element={<Repositories />} />
         <Route path="analyze" element={<NewAnalysis />} />
+        <Route path="quick-scan" element={<QuickScan />} />
         <Route path="analyses/:id" element={<AnalysisDetail />} />
         <Route path="reviews" element={<CodeReviews />} />
         <Route path="security" element={<SecurityReports />} />

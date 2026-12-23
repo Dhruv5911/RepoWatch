@@ -9,6 +9,7 @@ Coordinates:
 """
 from collections import Counter
 from datetime import datetime, timezone
+import time
 
 from app.agents.graph import run_agents_graph
 from app.analysis.patterns import analyze_patterns
@@ -29,14 +30,18 @@ from app.testing.demo_repo import DEMO_FILES
 log = get_logger(__name__)
 
 
-def _update_stage(db, analysis_id: int, status: str, progress: int, stage: str) -> None:
+_CONFIG_LANGS = {"JSON", "YAML", "TOML", "INI", "XML", "Other"}
+
+
+def _update_stage(db, analysis_id: int, status: str, progress: int, stage: str) -> bool:
     row = db.get(Analysis, analysis_id)
     if not row:
-        return
+        return False
     row.status = status
     row.progress = progress
     row.stage = stage
     db.commit()
+    return True
 
 
 def _fetch_github_files(
@@ -57,7 +62,7 @@ def _fetch_github_files(
             target_branch = branch or repo_meta.get("default_branch") or "main"
             primary_lang = repo_meta.get("language")
             is_private = bool(repo_meta.get("private"))
-            tree_files, _ = gh.get_tree(ref, target_branch)
+            tree_files, _ = gh.get_tree(ref, target_branch, allow_archive_fallback=False)
         except Exception as exc:
             from app.github.client import GitHubError
             if not (isinstance(exc, GitHubError) and exc.status_code == 429):
@@ -112,7 +117,8 @@ def run_analysis_job(analysis_id: int) -> None:
         db.commit()
 
         # 1. Fetch files
-        _update_stage(db, analysis_id, "fetching", 15, "Fetching repository source files")
+        if not _update_stage(db, analysis_id, "fetching", 15, "Fetching repository source files"):
+            return
         if is_demo:
             files = DEMO_FILES
             branch = analysis.branch or "main"
@@ -130,7 +136,9 @@ def run_analysis_job(analysis_id: int) -> None:
             raise ValueError("No analyzable source files were found in the selected scope.")
 
         # 2. Static analysis (Python AST + patterns + optional Semgrep)
-        _update_stage(db, analysis_id, "analyzing", 35, "Running static & AST analysis")
+        if not _update_stage(db, analysis_id, "analyzing", 35, "Running static & AST analysis"):
+            return
+        t_static = time.monotonic()
         static_findings: list[Finding] = []
         for f in files:
             if f.language == "Python":
@@ -138,22 +146,26 @@ def run_analysis_job(analysis_id: int) -> None:
             static_findings.extend(analyze_patterns(f))
 
         if semgrep_available():
-            _update_stage(db, analysis_id, "analyzing", 45, "Running Semgrep security rules")
+            if not _update_stage(db, analysis_id, "analyzing", 45, "Running Semgrep security rules"):
+                return
             static_findings.extend(run_semgrep(files))
+        static_duration_ms = int((time.monotonic() - t_static) * 1000)
 
         # 3. Multi-agent LangGraph AI review
         requested_agents = analysis.requested_agents or list(ALL_AGENTS)
-        _update_stage(db, analysis_id, "analyzing", 60, "Running LangGraph AI agents")
+        if not _update_stage(db, analysis_id, "analyzing", 60, "Running LangGraph AI agents"):
+            return
         agent_results, summary_parts = run_agents_graph(
             files, requested_agents, static_findings, api_key=user_gemini_key
         )
 
         # 4. Aggregate, deduplicate, score
-        _update_stage(db, analysis_id, "analyzing", 85, "Scoring findings & indexing RAG context")
+        if not _update_stage(db, analysis_id, "analyzing", 85, "Scoring findings & indexing RAG context"):
+            return
         all_findings: list[Finding] = list(static_findings)
         all_tests: list[TestSuggestion] = []
         agent_runs_json: list[dict] = [
-            {"agent": "static", "status": "completed", "issues_found": len(static_findings), "duration_ms": 0, "error": None}
+            {"agent": "static", "status": "completed", "issues_found": len(static_findings), "duration_ms": static_duration_ms, "error": None}
         ]
         for ar in agent_results:
             all_findings.extend(ar.findings)
@@ -170,6 +182,14 @@ def run_analysis_job(analysis_id: int) -> None:
         total_lines = sum(len(f.lines) for f in files)
         score = quality_score(deduped, len(files), total_lines)
         lang_counts = dict(Counter(f.language or "Other" for f in files))
+
+        if not repo.primary_language and lang_counts:
+            code_langs = [(k, v) for k, v in lang_counts.items() if k not in _CONFIG_LANGS]
+            top_pool = code_langs or list(lang_counts.items())
+            repo.primary_language = max(top_pool, key=lambda kv: kv[1])[0]
+
+        # Index chunks (embedding HTTP call happens before DB write lock) and commit atomically below.
+        index_repository_chunks(db, repo.id, analysis.id, files, api_key=user_gemini_key, commit=False)
 
         for f in deduped:
             db.add(Issue(
@@ -204,16 +224,15 @@ def run_analysis_job(analysis_id: int) -> None:
                 approval_status="pending",
             ))
 
-        # Index chunks for repository-aware AI assistant
-        index_repository_chunks(db, repo.id, analysis.id, files, api_key=user_gemini_key)
-
         # Build summary
         sev_counts = Counter(f.severity for f in deduped)
+        info_cnt = sev_counts.get("info", 0)
+        info_part = f", {info_cnt} info" if info_cnt else ""
         header = (
             f"Analysed **{len(files)}** file(s) ({total_lines:,} lines) on branch `{branch}` "
             f"and found **{len(deduped)}** issue(s) "
             f"({sev_counts.get('critical', 0)} critical, {sev_counts.get('high', 0)} high, "
-            f"{sev_counts.get('medium', 0)} medium, {sev_counts.get('low', 0)} low)."
+            f"{sev_counts.get('medium', 0)} medium, {sev_counts.get('low', 0)} low{info_part})."
         )
         if not ai_active:
             header += "\n\n*Static-only mode: Gemini API key is not configured, so AI agents were skipped.*"
@@ -228,6 +247,7 @@ def run_analysis_job(analysis_id: int) -> None:
         analysis.quality_score = score
         analysis.total_issues = len(deduped)
         analysis.files_analyzed = len(files)
+        analysis.total_lines = total_lines
         analysis.language_counts = lang_counts
         analysis.agent_runs = agent_runs_json
         analysis.summary = header

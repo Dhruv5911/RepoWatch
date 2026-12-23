@@ -19,6 +19,8 @@ class SourceFile:
         lines = self.lines
         if not lines:
             return None
+        if end_line is not None and end_line < line:
+            end_line = line
         start = max(1, line - context)
         end = min(len(lines), (end_line or line) + context)
         return "\n".join(lines[start - 1:end])

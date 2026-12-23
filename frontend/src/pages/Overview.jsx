@@ -123,7 +123,7 @@ export default function Overview() {
   const langTotal = langData.reduce((acc, d) => acc + d.count, 0)
   const timeData = (s.issues_over_time || []).map((d) => ({
     ...d,
-    label: new Date(d.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+    label: new Date(d.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
   }))
 
   return (

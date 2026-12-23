@@ -5,8 +5,15 @@ read from the environment only and never sent to the frontend.
 """
 from functools import lru_cache
 
-from pydantic import Field
+from cryptography.fernet import Fernet
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_KNOWN_DEFAULT_SECRETS = {
+    "dev-insecure-change-me",
+    "dev-insecure-change-me-in-production-32b",
+    "change-this-to-a-long-random-secret-key",
+}
 
 
 class Settings(BaseSettings):
@@ -21,7 +28,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./repowatch.db"
 
     # Auth
-    secret_key: str = Field(default="dev-insecure-change-me", min_length=16)
+    secret_key: str = Field(default="dev-insecure-change-me-in-production-32b", min_length=16)
     access_token_expire_minutes: int = 60 * 24
     # Fernet key for encrypting stored GitHub tokens. Derived from secret_key if empty.
     encryption_key: str = ""
@@ -54,6 +61,21 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _validate_security_settings(self) -> "Settings":
+        if self.environment.lower() not in ("development", "dev", "test"):
+            if len(self.secret_key) < 32 or self.secret_key in _KNOWN_DEFAULT_SECRETS:
+                raise ValueError(
+                    "SECRET_KEY must be set to a unique random value of at least 32 characters in non-development environments."
+                )
+        enc = self.encryption_key.strip()
+        if enc:
+            try:
+                Fernet(enc.encode())
+            except Exception as exc:
+                raise ValueError(f"ENCRYPTION_KEY is not a valid Fernet key: {exc}") from exc
+        return self
 
 
 @lru_cache

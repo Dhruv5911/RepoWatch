@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileCode2, Search, ShieldCheck } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
@@ -7,7 +7,7 @@ import SeverityBadge from '../components/SeverityBadge'
 import { CategoryTag, SourceBadge, VerificationBadge } from '../components/Badges'
 import { IssueDetail } from '../components/IssueCard'
 import { Drawer } from '../components/Modal'
-import EmptyState, { ErrorState } from '../components/EmptyState'
+import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
 import { PageLoader } from '../components/Spinner'
 import { useAsync } from '../hooks/useAsync'
 import { bulkUpdateIssues, listIssues, listRepositories } from '../api'
@@ -21,8 +21,10 @@ export default function CodeReviews() {
   const [repositoryId, setRepositoryId] = useState('')
   const [verificationStatus, setVerificationStatus] = useState('')
   const [query, setQuery] = useState('')
+  const [knownLanguages, setKnownLanguages] = useState([])
   const [selectedIds, setSelectedIds] = useState([])
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkError, setBulkError] = useState('')
   const [selected, setSelected] = useState(null)
 
   const reposRes = useAsync(listRepositories, [])
@@ -51,11 +53,27 @@ export default function CodeReviews() {
     )
   }, [rawIssues, query])
 
+  useEffect(() => {
+    if (!rawIssues.length) return
+    setKnownLanguages((prev) => {
+      const next = new Set(prev)
+      for (const i of rawIssues) if (i.language) next.add(i.language)
+      return next.size === prev.length ? prev : Array.from(next).sort()
+    })
+  }, [rawIssues])
+
+  // Clear hidden selections whenever filters change
+  useEffect(() => {
+    setSelectedIds([])
+    setBulkError('')
+  }, [severity, category, language, repositoryId, verificationStatus, query])
+
   const languages = useMemo(() => {
-    const s = new Set()
+    const s = new Set(knownLanguages)
     for (const i of issues) if (i.language) s.add(i.language)
+    if (language) s.add(language)
     return Array.from(s).sort()
-  }, [issues])
+  }, [knownLanguages, issues, language])
 
   const handleUpdated = (updated) => {
     issuesRes.setData((prev) => (prev || []).map((it) => (it.id === updated.id ? updated : it)))
@@ -76,13 +94,15 @@ export default function CodeReviews() {
   const runBulk = async (status) => {
     if (!selectedIds.length) return
     setBulkBusy(true)
+    setBulkError('')
     try {
       await bulkUpdateIssues(selectedIds, status)
       const idSet = new Set(selectedIds)
       issuesRes.setData((prev) => (prev || []).map((it) => (idSet.has(it.id) ? { ...it, verification_status: status } : it)))
+      setSelected((prev) => (prev && idSet.has(prev.id) ? { ...prev, verification_status: status } : prev))
       setSelectedIds([])
     } catch (e) {
-      alert(errorMessage(e, 'Bulk update failed'))
+      setBulkError(errorMessage(e, 'Bulk update failed'))
     } finally {
       setBulkBusy(false)
     }
@@ -165,6 +185,7 @@ export default function CodeReviews() {
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => {
+              setQuery('')
               setSeverity('')
               setCategory('')
               setLanguage('')
@@ -204,6 +225,7 @@ export default function CodeReviews() {
         </div>
       ) : (
         <div className="space-y-3">
+          {bulkError && <InlineError message={bulkError} />}
           {selectedIds.length > 0 && (
             <div className="card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-accent/35 bg-accent-soft/40">
               <span className="text-[13px] font-medium text-fg tabular-nums">

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, Field
 
+from app.analysis.scoring import recompute_quality_score
 from app.api.serializers import serialize_issue
 from app.authentication.dependencies import get_current_user
 from app.database.models import Analysis, Issue, Repository, User
@@ -12,6 +13,17 @@ from app.database.session import get_db
 from app.schemas import IssueOut, IssueUpdate, Verification
 
 router = APIRouter(prefix="/issues", tags=["Issues"])
+
+
+def _recalc_analyses(db: Session, analysis_ids: set[int]) -> None:
+    if not analysis_ids:
+        return
+    for aid in analysis_ids:
+        a = db.get(Analysis, aid)
+        if not a or a.status != "completed":
+            continue
+        lines = a.total_lines or (a.files_analyzed * 120)
+        a.quality_score = recompute_quality_score(a.issues, a.files_analyzed, lines)
 
 
 class BulkIssueUpdate(BaseModel):
@@ -84,8 +96,12 @@ def bulk_update_issues(
         .join(Repository, Analysis.repository_id == Repository.id)
         .where(Issue.id.in_(body.issue_ids), Repository.user_id == user.id)
     ).scalars().all()
+    affected: set[int] = set()
     for iss in rows:
         iss.verification_status = body.verification_status
+        affected.add(iss.analysis_id)
+    db.flush()
+    _recalc_analyses(db, affected)
     db.commit()
     return {"updated": len(rows), "verification_status": body.verification_status}
 
@@ -107,6 +123,8 @@ def update_issue_verification(
         raise HTTPException(status_code=404, detail="Issue not found")
     iss, repo = row
     iss.verification_status = body.verification_status
+    db.flush()
+    _recalc_analyses(db, {iss.analysis_id})
     db.commit()
     db.refresh(iss)
     return serialize_issue(iss, repo)

@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronDown,
+  Copy,
   Cpu,
   Download,
   FlaskConical,
   GitBranch,
   Info,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
   XCircle,
 } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
@@ -18,11 +24,22 @@ import Tabs from '../components/Tabs'
 import IssueCard from '../components/IssueCard'
 import CodeBlock from '../components/CodeBlock'
 import Markdown from '../components/Markdown'
-import { Drawer } from '../components/Modal'
+import { ConfirmDialog, Drawer } from '../components/Modal'
 import { ModeBadge, StatusBadge } from '../components/Badges'
 import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
 import Spinner, { PageLoader } from '../components/Spinner'
-import { compareAnalysis, exportAnalysis, getAnalysis, getAnalysisIssues, getAnalysisSource, getAnalysisTests, updateTest } from '../api'
+import {
+  compareAnalysis,
+  createDemoAnalysis,
+  deleteAnalysis,
+  exportAnalysis,
+  getAnalysis,
+  getAnalysisIssues,
+  getAnalysisSource,
+  getAnalysisTests,
+  listAnalyses,
+  updateTest,
+} from '../api'
 import { errorMessage } from '../api/client'
 import {
   ACTIVE_STATUSES,
@@ -30,14 +47,21 @@ import {
   SEVERITIES,
   SOURCES,
   capitalize,
+  copyText,
+  downloadBlob,
   formatDate,
   formatDuration,
   formatScore,
   scoreTone,
 } from '../lib/format'
 
+const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 }
+
 export default function AnalysisDetail() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const numericId = Number(id)
+
   const [analysis, setAnalysis] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -45,12 +69,17 @@ export default function AnalysisDetail() {
   const [tab, setTab] = useState('issues')
   const [issues, setIssues] = useState([])
   const [tests, setTests] = useState([])
+  const [repoAnalyses, setRepoAnalyses] = useState([])
+  const [baselineId, setBaselineId] = useState('')
   const [comparison, setComparison] = useState(null)
-  const [fileDrawer, setFileDrawer] = useState(null) // { path, line, loading, error, data }
+  const [showDiff, setShowDiff] = useState(false)
+  const [fileDrawer, setFileDrawer] = useState(null)
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [detailsError, setDetailsError] = useState('')
 
-  // Issue filters
+  // Issue filters / search / sort
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortBy, setSortBy] = useState('severity')
   const [sevFilter, setSevFilter] = useState('')
   const [catFilter, setCatFilter] = useState('')
   const [langFilter, setLangFilter] = useState('')
@@ -58,8 +87,48 @@ export default function AnalysisDetail() {
 
   const [testBusyId, setTestBusyId] = useState(null)
   const [testError, setTestError] = useState('')
+  const [badgeCopied, setBadgeCopied] = useState(false)
+  const [patchesCopied, setPatchesCopied] = useState(false)
+  const [rerunBusy, setRerunBusy] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
-  const loadAnalysis = useCallback(async () => {
+  const fileReqRef = useRef(0)
+  const copyTimersRef = useRef({})
+
+  useEffect(() => {
+    const timers = copyTimersRef.current
+    return () => {
+      Object.values(timers).forEach((t) => clearTimeout(t))
+    }
+  }, [])
+
+  // Reset all analysis-scoped state when switching between /app/analyses/:id routes
+  useEffect(() => {
+    setAnalysis(null)
+    setIssues([])
+    setTests([])
+    setRepoAnalyses([])
+    setBaselineId('')
+    setComparison(null)
+    setShowDiff(false)
+    setFileDrawer(null)
+    setError('')
+    setDetailsError('')
+    setTestError('')
+    setDeleteError('')
+    setDeleteOpen(false)
+    setSearchQuery('')
+    setSortBy('severity')
+    setSevFilter('')
+    setCatFilter('')
+    setLangFilter('')
+    setSrcFilter('')
+    setTab('issues')
+  }, [id])
+
+  const loadOnce = useCallback(async () => {
     try {
       const a = await getAnalysis(id)
       setAnalysis(a)
@@ -73,15 +142,31 @@ export default function AnalysisDetail() {
     }
   }, [id])
 
-  // Initial load + 2s polling while active
+  // Initial load + resilient polling while active (retries up to 3 transient errors)
   useEffect(() => {
     let timer
     let cancelled = false
+    let failures = 0
 
     const tick = async () => {
-      const a = await loadAnalysis()
-      if (!cancelled && a && ACTIVE_STATUSES.includes(a.status)) {
-        timer = setTimeout(tick, 2000)
+      try {
+        const a = await getAnalysis(id)
+        if (cancelled) return
+        failures = 0
+        setAnalysis(a)
+        setError('')
+        setLoading(false)
+        if (ACTIVE_STATUSES.includes(a.status)) {
+          timer = setTimeout(tick, 2000)
+        }
+      } catch (e) {
+        if (cancelled) return
+        failures += 1
+        setError(errorMessage(e, 'Could not load analysis'))
+        setLoading(false)
+        if (failures <= 3) {
+          timer = setTimeout(tick, 2000 * failures)
+        }
       }
     }
 
@@ -91,11 +176,11 @@ export default function AnalysisDetail() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [loadAnalysis])
+  }, [id])
 
-  // Fetch issues & tests when completed
+  // Fetch issues, tests, comparison & repo history once this exact analysis completes
   useEffect(() => {
-    if (!analysis || analysis.status !== 'completed') return
+    if (!analysis || analysis.id !== numericId || analysis.status !== 'completed') return
     let cancelled = false
     setDetailsLoading(true)
     setDetailsError('')
@@ -103,12 +188,22 @@ export default function AnalysisDetail() {
       getAnalysisIssues(id),
       getAnalysisTests(id),
       compareAnalysis(id).catch(() => null),
+      listAnalyses(analysis.repository_id).catch(() => []),
     ])
-      .then(([iss, tst, cmp]) => {
-        if (!cancelled) {
-          setIssues(iss || [])
-          setTests(tst || [])
-          setComparison(cmp?.has_baseline ? cmp : null)
+      .then(([iss, tst, cmp, hist]) => {
+        if (cancelled) return
+        setIssues(iss || [])
+        setTests(tst || [])
+        const completedOthers = (hist || []).filter(
+          (h) => h.status === 'completed' && h.id !== analysis.id,
+        )
+        setRepoAnalyses(completedOthers)
+        if (cmp?.has_baseline) {
+          setComparison(cmp)
+          setBaselineId(String(cmp.baseline_id))
+        } else {
+          setComparison(null)
+          setBaselineId('')
         }
       })
       .catch((e) => {
@@ -120,7 +215,18 @@ export default function AnalysisDetail() {
     return () => {
       cancelled = true
     }
-  }, [analysis?.status, id])
+  }, [analysis?.id, analysis?.status, analysis?.repository_id, numericId, id])
+
+  const handleBaselineChange = async (nextId) => {
+    setBaselineId(nextId)
+    if (!nextId) return
+    try {
+      const cmp = await compareAnalysis(id, Number(nextId))
+      setComparison(cmp?.has_baseline ? cmp : null)
+    } catch {
+      /* keep previous comparison */
+    }
+  }
 
   const languages = useMemo(() => {
     const s = new Set()
@@ -128,20 +234,43 @@ export default function AnalysisDetail() {
     return Array.from(s).sort()
   }, [issues])
 
-  const filteredIssues = useMemo(
+  const filteredIssues = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const rows = issues.filter((i) => {
+      if (sevFilter && i.severity !== sevFilter) return false
+      if (catFilter && i.category !== catFilter) return false
+      if (langFilter && i.language !== langFilter) return false
+      if (srcFilter && i.source !== srcFilter) return false
+      if (q) {
+        const hay = `${i.title || ''} ${i.file_path || ''} ${i.cwe || ''} ${i.description || ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+    return [...rows].sort((a, b) => {
+      if (sortBy === 'file') {
+        return (a.file_path || '').localeCompare(b.file_path || '') || (a.line_number || 0) - (b.line_number || 0)
+      }
+      if (sortBy === 'confidence') {
+        return (b.confidence ?? -1) - (a.confidence ?? -1)
+      }
+      return (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9) || (a.file_path || '').localeCompare(b.file_path || '')
+    })
+  }, [issues, sevFilter, catFilter, langFilter, srcFilter, searchQuery, sortBy])
+
+  const allPatchesText = useMemo(
     () =>
-      issues.filter((i) => {
-        if (sevFilter && i.severity !== sevFilter) return false
-        if (catFilter && i.category !== catFilter) return false
-        if (langFilter && i.language !== langFilter) return false
-        if (srcFilter && i.source !== srcFilter) return false
-        return true
-      }),
-    [issues, sevFilter, catFilter, langFilter, srcFilter],
+      issues
+        .filter((i) => i.patch)
+        .map((i) => `# ${i.title} (${i.file_path}:${i.line_number || 1})\n${i.patch}`)
+        .join('\n\n'),
+    [issues],
   )
 
   const handleIssueUpdated = (updated) => {
     setIssues((prev) => prev.map((it) => (it.id === updated.id ? updated : it)))
+    // Refresh summary score after verification change
+    getAnalysis(id).then((a) => setAnalysis(a)).catch(() => {})
   }
 
   const handleExport = async (format) => {
@@ -149,26 +278,89 @@ export default function AnalysisDetail() {
       const res = await exportAnalysis(id, format)
       const content = typeof res === 'string' ? res : JSON.stringify(res, null, 2)
       const ext = format === 'markdown' ? 'md' : format === 'sarif' ? 'sarif.json' : 'json'
-      const mime = format === 'markdown' ? 'text/markdown' : 'application/json'
-      const blob = new Blob([content], { type: mime })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `repowatch-${id}.${ext}`
-      a.click()
-      URL.revokeObjectURL(url)
+      const mime = format === 'markdown' ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8'
+      downloadBlob(content, `repowatch-${id}.${ext}`, mime)
     } catch (e) {
       setDetailsError(errorMessage(e, 'Could not export report'))
     }
   }
 
+  const handleCopyBadge = async () => {
+    const score = analysis?.quality_score !== null && analysis?.quality_score !== undefined
+      ? Math.round(analysis.quality_score)
+      : 'N/A'
+    const color =
+      typeof score === 'number'
+        ? score >= 80
+          ? 'brightgreen'
+          : score >= 60
+            ? 'yellow'
+            : 'red'
+        : 'lightgrey'
+    const md = `![RepoWatch Score](https://img.shields.io/badge/RepoWatch-${encodeURIComponent(`${score}/100`)}-${color})`
+    if (await copyText(md)) {
+      setBadgeCopied(true)
+      clearTimeout(copyTimersRef.current.badge)
+      copyTimersRef.current.badge = setTimeout(() => setBadgeCopied(false), 1800)
+    }
+  }
+
+  const handleCopyAllPatches = async () => {
+    if (!allPatchesText) return
+    if (await copyText(allPatchesText)) {
+      setPatchesCopied(true)
+      clearTimeout(copyTimersRef.current.patches)
+      copyTimersRef.current.patches = setTimeout(() => setPatchesCopied(false), 1800)
+    }
+  }
+
+  const handleRerun = async () => {
+    if (!analysis) return
+    if (analysis.mode === 'demo') {
+      setRerunBusy(true)
+      try {
+        const next = await createDemoAnalysis()
+        navigate(`/app/analyses/${next.id}`)
+      } catch (e) {
+        setDetailsError(errorMessage(e, 'Could not restart demo analysis'))
+        setRerunBusy(false)
+      }
+      return
+    }
+    const repoUrl = `https://github.com/${analysis.repository_name}`
+    navigate(`/app/analyze?url=${encodeURIComponent(repoUrl)}`)
+  }
+
+  const handleConfirmDelete = async () => {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await deleteAnalysis(id)
+      navigate('/app/repositories', { replace: true })
+    } catch (e) {
+      setDeleteError(errorMessage(e, 'Could not delete analysis'))
+      setDeleting(false)
+    }
+  }
+
   const handleViewFile = async (filePath, lineNumber) => {
+    const reqId = ++fileReqRef.current
     setFileDrawer({ path: filePath, line: lineNumber, loading: true, error: '', data: null })
     try {
       const res = await getAnalysisSource(id, filePath)
-      setFileDrawer({ path: filePath, line: lineNumber, loading: false, error: '', data: res })
+      if (fileReqRef.current === reqId) {
+        setFileDrawer({ path: filePath, line: lineNumber, loading: false, error: '', data: res })
+      }
     } catch (e) {
-      setFileDrawer({ path: filePath, line: lineNumber, loading: false, error: errorMessage(e, 'Could not load file'), data: null })
+      if (fileReqRef.current === reqId) {
+        setFileDrawer({
+          path: filePath,
+          line: lineNumber,
+          loading: false,
+          error: errorMessage(e, 'Could not load file'),
+          data: null,
+        })
+      }
     }
   }
 
@@ -187,11 +379,20 @@ export default function AnalysisDetail() {
   }
 
   if (loading && !analysis) return <PageLoader label="Loading analysis…" />
-  if (error && !analysis) return <ErrorState message={error} onRetry={loadAnalysis} />
+  if (error && !analysis) return <ErrorState message={error} onRetry={loadOnce} />
   if (!analysis) return null
 
   const isRunning = ACTIVE_STATUSES.includes(analysis.status)
   const sevCounts = analysis.severity_counts || {}
+  const critCount = sevCounts.critical ?? 0
+  const gate =
+    analysis.status === 'completed'
+      ? (analysis.quality_score ?? 0) >= 75 && critCount === 0
+        ? { label: 'Gate: Passing', cls: 'border-ok/35 bg-ok/10 text-ok' }
+        : (analysis.quality_score ?? 0) >= 50 && critCount === 0
+          ? { label: 'Gate: Warning', cls: 'border-sev-medium/35 bg-sev-medium/10 text-sev-medium' }
+          : { label: 'Gate: Failing', cls: 'border-bad/35 bg-bad/10 text-[#ff8a8d]' }
+      : null
 
   return (
     <div className="anim-rise space-y-5">
@@ -205,6 +406,12 @@ export default function AnalysisDetail() {
               <span>{analysis.repository_name}</span>
               <StatusBadge status={analysis.status} />
               <ModeBadge mode={analysis.mode} />
+              {gate && (
+                <span className={`tag ${gate.cls}`}>
+                  <ShieldCheck size={11} />
+                  {gate.label}
+                </span>
+              )}
             </span>
           }
           description={
@@ -217,22 +424,82 @@ export default function AnalysisDetail() {
             </span>
           }
           actions={
-            analysis.status === 'completed' && (
-              <div className="flex items-center gap-1.5">
-                <button className="btn btn-secondary btn-sm" onClick={() => handleExport('sarif')} title="Export SARIF 2.1.0 for GitHub Code Scanning">
-                  <Download size={13} strokeWidth={1.5} /> SARIF
+            <div className="flex flex-wrap items-center gap-1.5">
+              {analysis.status === 'completed' && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleCopyBadge}
+                    title="Copy Shields.io README quality badge markdown"
+                  >
+                    {badgeCopied ? <Check size={13} className="text-ok" /> : <Copy size={13} strokeWidth={1.5} />}
+                    {badgeCopied ? 'Copied badge' : 'README badge'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleExport('sarif')}
+                    title="Export SARIF 2.1.0 for GitHub Code Scanning"
+                  >
+                    <Download size={13} strokeWidth={1.5} /> SARIF
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleExport('markdown')}
+                    title="Export Markdown report"
+                  >
+                    <Download size={13} strokeWidth={1.5} /> MD
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleExport('json')}
+                    title="Export JSON"
+                  >
+                    <Download size={13} strokeWidth={1.5} /> JSON
+                  </button>
+                </>
+              )}
+              {!isRunning && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleRerun}
+                  disabled={rerunBusy}
+                  title="Re-run analysis"
+                >
+                  <RefreshCw size={13} strokeWidth={1.5} />
+                  {rerunBusy ? 'Starting…' : 'Re-run'}
                 </button>
-                <button className="btn btn-secondary btn-sm" onClick={() => handleExport('markdown')} title="Export Markdown report">
-                  <Download size={13} strokeWidth={1.5} /> Markdown
-                </button>
-                <button className="btn btn-secondary btn-sm" onClick={() => handleExport('json')} title="Export JSON">
-                  <Download size={13} strokeWidth={1.5} /> JSON
-                </button>
-              </div>
-            )
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm px-2 text-fg-3 hover:text-[#ff8a8d]"
+                onClick={() => {
+                  setDeleteError('')
+                  setDeleteOpen(true)
+                }}
+                title="Delete analysis"
+                aria-label="Delete analysis"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
           }
         />
       </div>
+
+      {/* Transient polling error banner */}
+      {error && (
+        <div className="flex items-center justify-between gap-3">
+          <InlineError message={error} />
+          <button type="button" className="btn btn-secondary btn-sm shrink-0" onClick={loadOnce}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Mode explanation banners */}
       {analysis.mode === 'demo' && (
@@ -248,8 +515,12 @@ export default function AnalysisDetail() {
         <div className="flex items-start gap-2.5 rounded-xl border border-line-2 bg-ink-800 px-4 py-3 text-[13px] text-fg-2">
           <Cpu size={16} className="text-fg-2 mt-0.5 shrink-0" />
           <div>
-            <span className="font-medium text-fg">Static-only mode.</span> No Gemini API key is configured on the
-            server, so findings come from deterministic static analysers only.
+            <span className="font-medium text-fg">Static-only mode.</span> No Gemini API key is configured, so findings
+            come from deterministic static analysers only. Add a key in{' '}
+            <Link to="/app/settings" className="text-accent hover:underline">
+              Settings
+            </Link>{' '}
+            to enable all four AI agents.
           </div>
         </div>
       )}
@@ -288,25 +559,93 @@ export default function AnalysisDetail() {
         </div>
       )}
 
-      {/* Comparison against previous completed run */}
+      {/* Interactive run comparison */}
       {analysis.status === 'completed' && comparison && (
-        <div className="card px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px]">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-medium text-fg">Compared with previous run</span>
-            <Link to={`/app/analyses/${comparison.baseline_id}`} className="font-mono text-[12px] text-accent hover:underline">
-              #{comparison.baseline_id}
-            </Link>
-            {comparison.score_delta !== null && (
-              <span className={`font-mono text-[12.5px] tabular-nums ${comparison.score_delta >= 0 ? 'text-ok' : 'text-sev-critical'}`}>
-                {comparison.score_delta >= 0 ? `+${comparison.score_delta}` : comparison.score_delta} score
-              </span>
-            )}
+        <div className="card overflow-hidden">
+          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-medium text-fg">Compare against</span>
+              {repoAnalyses.length > 0 ? (
+                <Select
+                  value={baselineId}
+                  onChange={handleBaselineChange}
+                  ariaLabel="Baseline analysis"
+                  className="min-w-[165px]"
+                  buttonClassName="h-8 text-[12.5px]"
+                  options={repoAnalyses.map((r) => ({
+                    value: String(r.id),
+                    label: `#${r.id} · ${formatScore(r.quality_score)}/100`,
+                    hint: `${r.branch || 'main'} · ${formatDate(r.created_at, false)}`,
+                  }))}
+                />
+              ) : (
+                <Link to={`/app/analyses/${comparison.baseline_id}`} className="font-mono text-[12px] text-accent hover:underline">
+                  #{comparison.baseline_id}
+                </Link>
+              )}
+              {comparison.score_delta !== null && (
+                <span className={`font-mono text-[12.5px] tabular-nums ${comparison.score_delta >= 0 ? 'text-ok' : 'text-sev-critical'}`}>
+                  {comparison.score_delta >= 0 ? `+${comparison.score_delta}` : comparison.score_delta} score
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-3 font-mono text-[12px] tabular-nums">
+                <span className="text-ok">{comparison.resolved_count} resolved</span>
+                <span className="text-sev-high">{comparison.new_count} new</span>
+                <span className="text-fg-3">{comparison.unchanged_count} unchanged</span>
+              </div>
+              {(comparison.new_issues?.length > 0 || comparison.resolved_issues?.length > 0) && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowDiff((v) => !v)}
+                >
+                  {showDiff ? 'Hide diff' : 'View diff'}
+                  <ChevronDown size={13} className={`transition-transform ${showDiff ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-3 font-mono text-[12px] tabular-nums">
-            <span className="text-ok">{comparison.resolved_count} resolved</span>
-            <span className="text-sev-high">{comparison.new_count} new</span>
-            <span className="text-fg-3">{comparison.unchanged_count} unchanged</span>
-          </div>
+
+          {showDiff && (
+            <div className="border-t border-line bg-ink-850/60 p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-[12.5px]">
+              <div>
+                <h4 className="font-medium text-sev-high mb-2">New issues ({comparison.new_issues?.length || 0})</h4>
+                {comparison.new_issues?.length ? (
+                  <ul className="space-y-1.5">
+                    {comparison.new_issues.map((ni, idx) => (
+                      <li key={idx} className="rounded-lg border border-line bg-ink-900 px-3 py-2 flex items-center justify-between gap-2">
+                        <span className="truncate text-fg">{ni.title}</span>
+                        <span className="font-mono text-[11px] text-fg-3 shrink-0">
+                          {ni.file_path.split('/').pop()}:{ni.line_number || '?'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-fg-3">No newly introduced issues.</p>
+                )}
+              </div>
+              <div>
+                <h4 className="font-medium text-ok mb-2">Resolved issues ({comparison.resolved_issues?.length || 0})</h4>
+                {comparison.resolved_issues?.length ? (
+                  <ul className="space-y-1.5">
+                    {comparison.resolved_issues.map((ri, idx) => (
+                      <li key={idx} className="rounded-lg border border-line bg-ink-900 px-3 py-2 flex items-center justify-between gap-2">
+                        <span className="truncate text-fg-2 line-through decoration-fg-3/60">{ri.title}</span>
+                        <span className="font-mono text-[11px] text-fg-3 shrink-0">
+                          {ri.file_path.split('/').pop()}:{ri.line_number || '?'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-fg-3">No issues resolved since baseline.</p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -370,13 +709,24 @@ export default function AnalysisDetail() {
 
             {tab === 'issues' && (
               <div className="mt-4 space-y-3">
-                {/* Filter bar */}
+                {/* Search + Filter + Sort bar */}
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[180px] max-w-xs">
+                    <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-3 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search issues, files, CWE…"
+                      aria-label="Search issues"
+                      className="input pl-8 h-9 text-[12.5px]"
+                    />
+                  </div>
                   <Select
                     value={sevFilter}
                     onChange={(val) => setSevFilter(val)}
                     ariaLabel="Filter by severity"
-                    className="min-w-[140px]"
+                    className="min-w-[130px]"
                     options={[
                       { value: '', label: 'All severities' },
                       ...SEVERITIES.map((s) => ({ value: s, label: capitalize(s) })),
@@ -386,7 +736,7 @@ export default function AnalysisDetail() {
                     value={catFilter}
                     onChange={(val) => setCatFilter(val)}
                     ariaLabel="Filter by category"
-                    className="min-w-[150px]"
+                    className="min-w-[140px]"
                     options={[
                       { value: '', label: 'All categories' },
                       ...CATEGORIES.map((c) => ({ value: c, label: capitalize(c) })),
@@ -396,7 +746,7 @@ export default function AnalysisDetail() {
                     value={langFilter}
                     onChange={(val) => setLangFilter(val)}
                     ariaLabel="Filter by language"
-                    className="min-w-[140px]"
+                    className="min-w-[130px]"
                     options={[
                       { value: '', label: 'All languages' },
                       ...languages.map((l) => ({ value: l, label: l })),
@@ -406,24 +756,46 @@ export default function AnalysisDetail() {
                     value={srcFilter}
                     onChange={(val) => setSrcFilter(val)}
                     ariaLabel="Filter by source"
-                    className="min-w-[140px]"
+                    className="min-w-[125px]"
                     options={[
                       { value: '', label: 'All sources' },
                       ...SOURCES.map((s) => ({ value: s, label: capitalize(s) })),
                     ]}
                   />
-                  {(sevFilter || catFilter || langFilter || srcFilter) && (
+                  <Select
+                    value={sortBy}
+                    onChange={(val) => setSortBy(val)}
+                    ariaLabel="Sort issues"
+                    className="min-w-[135px]"
+                    options={[
+                      { value: 'severity', label: 'Sort: Severity' },
+                      { value: 'file', label: 'Sort: File path' },
+                      { value: 'confidence', label: 'Sort: Confidence' },
+                    ]}
+                  />
+                  {(searchQuery || sevFilter || catFilter || langFilter || srcFilter) && (
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
                       onClick={() => {
+                        setSearchQuery('')
                         setSevFilter('')
                         setCatFilter('')
                         setLangFilter('')
                         setSrcFilter('')
                       }}
                     >
-                      Clear filters
+                      Clear
+                    </button>
+                  )}
+                  {allPatchesText && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm ml-auto"
+                      onClick={handleCopyAllPatches}
+                    >
+                      {patchesCopied ? <Check size={13} className="text-ok" /> : <Copy size={13} strokeWidth={1.5} />}
+                      {patchesCopied ? 'Copied patches' : 'Copy all patches'}
                     </button>
                   )}
                 </div>
@@ -483,15 +855,13 @@ export default function AnalysisDetail() {
                             type="button"
                             className="btn btn-secondary btn-sm"
                             title="Download test file"
-                            onClick={() => {
-                              const blob = new Blob([t.test_code || ''], { type: 'text/plain;charset=utf-8' })
-                              const url = URL.createObjectURL(blob)
-                              const a = document.createElement('a')
-                              a.href = url
-                              a.download = (t.file_path || 'generated_test.txt').split('/').pop()
-                              a.click()
-                              URL.revokeObjectURL(url)
-                            }}
+                            onClick={() =>
+                              downloadBlob(
+                                t.test_code || '',
+                                (t.file_path || 'generated_test.txt').split('/').pop(),
+                                'text/plain;charset=utf-8',
+                              )
+                            }
                           >
                             <Download size={14} strokeWidth={1.5} /> Download
                           </button>
@@ -571,9 +941,12 @@ export default function AnalysisDetail() {
 
       <Drawer
         open={Boolean(fileDrawer)}
-        onClose={() => setFileDrawer(null)}
+        onClose={() => {
+          fileReqRef.current += 1
+          setFileDrawer(null)
+        }}
         title={fileDrawer?.path || 'Source file'}
-        subtitle={fileDrawer?.line ? `Referenced near line ${fileDrawer.line}` : undefined}
+        subtitle={fileDrawer?.line ? `Highlighted line ${fileDrawer.line}` : undefined}
         width="max-w-3xl"
       >
         {fileDrawer?.loading && <PageLoader label="Loading source file…" />}
@@ -584,9 +957,28 @@ export default function AnalysisDetail() {
             startLine={1}
             title={fileDrawer.data.path}
             language={fileDrawer.data.language}
+            highlight={fileDrawer.line ? [fileDrawer.line, fileDrawer.line] : undefined}
           />
         )}
       </Drawer>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete analysis?"
+        message={
+          <div className="space-y-3">
+            <p>
+              This will permanently delete analysis #{analysis.id} for &quot;{analysis.repository_name}&quot;, including
+              its issues and generated tests.
+            </p>
+            {deleteError && <InlineError message={deleteError} />}
+          </div>
+        }
+        confirmLabel="Delete analysis"
+        busy={deleting}
+        onCancel={() => !deleting && setDeleteOpen(false)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   )
 }

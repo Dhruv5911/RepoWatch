@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Bot, Cpu, FileCode2, MessageSquareCode, Send, Trash2, User } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import Select from '../components/Select'
 import Markdown from '../components/Markdown'
+import CodeBlock from '../components/CodeBlock'
+import { Drawer } from '../components/Modal'
 import SeverityBadge from '../components/SeverityBadge'
 import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
 import Spinner, { PageLoader } from '../components/Spinner'
 import { useAsync } from '../hooks/useAsync'
-import { listAnalyses, listRepositories, sendChat } from '../api'
+import { getAnalysisSource, listAnalyses, listRepositories, sendChat } from '../api'
 import { errorMessage } from '../api/client'
 
 const SUGGESTED_PROMPTS = [
@@ -32,7 +34,17 @@ function loadMessages(repoId) {
   }
 }
 
+function saveMessages(repoId, items) {
+  if (!repoId) return
+  try {
+    localStorage.setItem(storageKey(repoId), JSON.stringify(items))
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
 export default function Assistant() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const reposRes = useAsync(listRepositories, [])
   const repos = reposRes.data || []
 
@@ -40,7 +52,10 @@ export default function Assistant() {
   const [analyses, setAnalyses] = useState([])
   const [analysisId, setAnalysisId] = useState('')
 
-  const [messages, setMessages] = useState([])
+  // Store messages paired with their repoId so switching repos or StrictMode never clobbers localStorage.
+  const [msgState, setMsgState] = useState({ repoId: '', items: [] })
+  const messages = msgState.repoId === repoId ? msgState.items : []
+
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [chatError, setChatError] = useState('')
@@ -48,20 +63,46 @@ export default function Assistant() {
   const [lastMode, setLastMode] = useState(null)
   const [sources, setSources] = useState([])
   const [relatedIssues, setRelatedIssues] = useState([])
+  const [sourceDrawer, setSourceDrawer] = useState(null)
 
   const listRef = useRef(null)
+  const activeRepoRef = useRef('')
+  const sourceReqRef = useRef(0)
+  const pendingAnalysisParamRef = useRef('')
+  activeRepoRef.current = repoId
+
+  // Apply URL query parameters (?repo=, ?analysis=, ?prompt=) when arriving from "Ask AI"
+  useEffect(() => {
+    const pRepo = searchParams.get('repo')
+    const pAnalysis = searchParams.get('analysis')
+    const pPrompt = searchParams.get('prompt')
+    if (!pRepo && !pAnalysis && !pPrompt) return
+    if (pRepo && repos.some((r) => String(r.id) === pRepo)) {
+      pendingAnalysisParamRef.current = pAnalysis || ''
+      setRepoId(pRepo)
+    } else if (pAnalysis) {
+      pendingAnalysisParamRef.current = pAnalysis
+    }
+    if (pPrompt) {
+      setInput(pPrompt.slice(0, 4000))
+    }
+    if (repos.length > 0 || !pRepo) {
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, repos, setSearchParams])
 
   // Default to first repository once loaded
   useEffect(() => {
-    if (!repoId && repos.length > 0) {
+    if (!repoId && !searchParams.get('repo') && repos.length > 0) {
       setRepoId(String(repos[0].id))
     }
-  }, [repos, repoId])
+  }, [repos, repoId, searchParams])
 
   // Load persisted messages and analyses when repo changes
   useEffect(() => {
     if (!repoId) return
-    setMessages(loadMessages(repoId))
+    let cancelled = false
+    setMsgState({ repoId, items: loadMessages(repoId) })
     setSources([])
     setRelatedIssues([])
     setLastMode(null)
@@ -69,67 +110,128 @@ export default function Assistant() {
     setAnalysisId('')
     listAnalyses(Number(repoId))
       .then((list) => {
+        if (cancelled) return
         const items = list || []
         setAnalyses(items)
+        const wanted = pendingAnalysisParamRef.current
+        pendingAnalysisParamRef.current = ''
+        if (wanted && items.some((a) => String(a.id) === wanted)) {
+          setAnalysisId(wanted)
+          return
+        }
         const completed = items.find((a) => a.status === 'completed')
         if (completed) setAnalysisId(String(completed.id))
       })
-      .catch(() => setAnalyses([]))
-  }, [repoId])
-
-  // Persist messages per repository
-  useEffect(() => {
-    if (!repoId) return
-    try {
-      localStorage.setItem(storageKey(repoId), JSON.stringify(messages))
-    } catch {
-      /* ignore storage quota errors */
+      .catch(() => {
+        if (!cancelled) setAnalyses([])
+      })
+    return () => {
+      cancelled = true
     }
-  }, [repoId, messages])
+  }, [repoId])
 
   useEffect(() => {
     const el = listRef.current
     if (!el) return
     el.scrollTop = el.scrollHeight
-  }, [messages, sending])
+  }, [messages.length, sending])
 
   const submitPrompt = async (text) => {
     const trimmed = text.trim()
     if (!trimmed || !repoId || sending) return
 
+    const reqRepoId = repoId
+    const prevItems = msgState.repoId === reqRepoId ? msgState.items : []
     const userMsg = { role: 'user', content: trimmed }
-    const history = messages.slice(-10).map(({ role, content }) => ({ role, content }))
+    const history = prevItems.slice(-10).map(({ role, content }) => ({
+      role,
+      content: String(content || '').slice(0, 8000),
+    }))
+    const optimistic = [...prevItems, userMsg]
 
-    setMessages((prev) => [...prev, userMsg])
+    setMsgState({ repoId: reqRepoId, items: optimistic })
+    saveMessages(reqRepoId, optimistic)
     setInput('')
     setSending(true)
     setChatError('')
 
     try {
       const res = await sendChat({
-        repository_id: Number(repoId),
+        repository_id: Number(reqRepoId),
         ...(analysisId ? { analysis_id: Number(analysisId) } : {}),
         message: trimmed,
         history,
       })
-      setMessages((prev) => [...prev, { role: 'assistant', content: res.answer }])
-      setLastMode(res.mode)
-      setSources(res.sources || [])
-      setRelatedIssues(res.related_issues || [])
+      const nextItems = [...optimistic, { role: 'assistant', content: res.answer }]
+      saveMessages(reqRepoId, nextItems)
+      if (activeRepoRef.current === reqRepoId) {
+        setMsgState({ repoId: reqRepoId, items: nextItems })
+        setLastMode(res.mode)
+        setSources(res.sources || [])
+        setRelatedIssues(res.related_issues || [])
+      }
     } catch (e) {
-      setChatError(errorMessage(e, 'Could not get a response from the assistant'))
+      // Roll back optimistic user bubble so retries never leave consecutive user turns.
+      saveMessages(reqRepoId, prevItems)
+      if (activeRepoRef.current === reqRepoId) {
+        setMsgState({ repoId: reqRepoId, items: prevItems })
+        setInput(trimmed)
+        setChatError(errorMessage(e, 'Could not get a response from the assistant'))
+      }
     } finally {
-      setSending(false)
+      if (activeRepoRef.current === reqRepoId) {
+        setSending(false)
+      }
     }
   }
 
   const clearConversation = () => {
     if (!repoId) return
-    setMessages([])
+    setMsgState({ repoId, items: [] })
     setSources([])
     setRelatedIssues([])
     setLastMode(null)
+    setChatError('')
     localStorage.removeItem(storageKey(repoId))
+  }
+
+  const openSource = async (src) => {
+    const activeAnalysisId =
+      analysisId || String(analyses.find((a) => a.status === 'completed')?.id || '')
+    if (!activeAnalysisId) return
+    const reqId = ++sourceReqRef.current
+    setSourceDrawer({
+      path: src.file_path,
+      startLine: src.start_line,
+      endLine: src.end_line,
+      loading: true,
+      error: '',
+      data: null,
+    })
+    try {
+      const data = await getAnalysisSource(Number(activeAnalysisId), src.file_path)
+      if (sourceReqRef.current === reqId) {
+        setSourceDrawer({
+          path: src.file_path,
+          startLine: src.start_line,
+          endLine: src.end_line,
+          loading: false,
+          error: '',
+          data,
+        })
+      }
+    } catch (e) {
+      if (sourceReqRef.current === reqId) {
+        setSourceDrawer({
+          path: src.file_path,
+          startLine: src.start_line,
+          endLine: src.end_line,
+          loading: false,
+          error: errorMessage(e, 'Could not load source file'),
+          data: null,
+        })
+      }
+    }
   }
 
   if (reposRes.loading && !reposRes.data) return <PageLoader label="Loading repositories…" />
@@ -182,6 +284,8 @@ export default function Assistant() {
       </div>
     )
   }
+
+  const canOpenSource = Boolean(analysisId || analyses.some((a) => a.status === 'completed'))
 
   return (
     <div className="anim-rise space-y-4">
@@ -305,6 +409,7 @@ export default function Assistant() {
             <input
               type="text"
               className="input flex-1"
+              maxLength={4000}
               placeholder="Ask about a file, vulnerability, or function…"
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -317,11 +422,11 @@ export default function Assistant() {
         </div>
 
         {/* Right: Context used */}
-        <div className="card p-4 space-y-5 lg:h-[560px] overflow-y-auto">
+        <div className="card p-4 space-y-5 lg:h-[calc(100vh-17.5rem)] min-h-[380px] overflow-y-auto">
           <div>
             <h3 className="text-[13px] font-medium text-fg">Context used</h3>
             <p className="text-[12px] text-fg-3 mt-0.5">
-              Retrieved code chunks and findings from the last reply.
+              Retrieved code chunks and findings from the last reply. Click any source to inspect lines.
             </p>
           </div>
 
@@ -330,21 +435,26 @@ export default function Assistant() {
             {sources.length ? (
               <ul className="space-y-1.5">
                 {sources.map((s, i) => (
-                  <li
-                    key={`${s.file_path}-${s.start_line}-${i}`}
-                    className="rounded-lg border border-line bg-ink-850 px-2.5 py-2 flex items-center justify-between gap-2"
-                  >
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2 min-w-0 truncate">
-                      <FileCode2 size={12} className="text-accent shrink-0" />
-                      <span className="truncate">
-                        {s.file_path}:{s.start_line}-{s.end_line}
+                  <li key={`${s.file_path}-${s.start_line}-${i}`}>
+                    <button
+                      type="button"
+                      disabled={!canOpenSource}
+                      onClick={() => openSource(s)}
+                      className="w-full rounded-lg border border-line bg-ink-850 hover:border-accent/45 hover:bg-ink-800 px-2.5 py-2 flex items-center justify-between gap-2 text-left transition-colors disabled:opacity-60 disabled:cursor-default"
+                      title={canOpenSource ? `View ${s.file_path} lines ${s.start_line}–${s.end_line}` : undefined}
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2 min-w-0 truncate">
+                        <FileCode2 size={12} className="text-accent shrink-0" />
+                        <span className="truncate">
+                          {s.file_path}:{s.start_line}-{s.end_line}
+                        </span>
                       </span>
-                    </span>
-                    {typeof s.score === 'number' && (
-                      <span className="font-mono text-[11px] text-fg-3 tabular-nums shrink-0">
-                        {s.score.toFixed(2)}
-                      </span>
-                    )}
+                      {typeof s.score === 'number' && (
+                        <span className="font-mono text-[11px] text-fg-3 tabular-nums shrink-0">
+                          {s.score.toFixed(2)}
+                        </span>
+                      )}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -376,6 +486,35 @@ export default function Assistant() {
           </div>
         </div>
       </div>
+
+      <Drawer
+        open={Boolean(sourceDrawer)}
+        onClose={() => {
+          sourceReqRef.current += 1
+          setSourceDrawer(null)
+        }}
+        title={sourceDrawer?.path || 'Source file'}
+        subtitle={
+          sourceDrawer?.startLine
+            ? `Retrieved chunk: lines ${sourceDrawer.startLine}–${sourceDrawer.endLine}`
+            : undefined
+        }
+        width="max-w-3xl"
+      >
+        {sourceDrawer?.loading && <PageLoader label="Loading source file…" />}
+        {sourceDrawer?.error && <InlineError message={sourceDrawer.error} />}
+        {sourceDrawer?.data && (
+          <CodeBlock
+            code={sourceDrawer.data.content}
+            startLine={1}
+            title={sourceDrawer.data.path}
+            language={sourceDrawer.data.language}
+            highlight={
+              sourceDrawer.startLine ? [sourceDrawer.startLine, sourceDrawer.endLine || sourceDrawer.startLine] : undefined
+            }
+          />
+        )}
+      </Drawer>
     </div>
   )
 }

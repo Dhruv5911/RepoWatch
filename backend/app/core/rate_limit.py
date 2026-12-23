@@ -21,6 +21,11 @@ class RateLimiter:
     def check(self, key: str) -> None:
         now = time.monotonic()
         with self._lock:
+            # Periodically prune expired keys to avoid unbounded memory growth
+            if len(self._hits) > 512:
+                stale = [k for k, q in self._hits.items() if not q or now - q[-1] > self.window]
+                for k in stale:
+                    del self._hits[k]
             hits = self._hits[key]
             while hits and now - hits[0] > self.window:
                 hits.popleft()

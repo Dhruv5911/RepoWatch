@@ -78,12 +78,12 @@ def is_sensitive(path: str) -> bool:
 
 def classify_file(path: str, size: int, max_size: int) -> tuple[bool, str | None]:
     """Decide whether a repository file may be analysed. Returns (analyzable, skip_reason)."""
+    if is_sensitive(path):
+        return False, "sensitive"
     lower = path.lower()
     parts = lower.split("/")
     if any(part in VENDORED_DIRS for part in parts[:-1]) or MINIFIED.search(lower):
         return False, "vendored"
-    if is_sensitive(path):
-        return False, "sensitive"
     ext = PurePosixPath(lower).suffix
     if ext in BINARY_EXT:
         return False, "binary"

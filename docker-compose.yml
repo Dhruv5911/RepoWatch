@@ -18,7 +18,7 @@ services:
     environment:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-repowatch}:${POSTGRES_PASSWORD:-repowatch}@postgres:5432/${POSTGRES_DB:-repowatch}
-      SECRET_KEY: ${SECRET_KEY:-change-this-to-a-long-random-secret-key}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (at least 32 random chars)}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}

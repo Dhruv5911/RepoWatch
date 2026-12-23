@@ -58,9 +58,33 @@ class TokenResponse(BaseModel):
 class GitHubTokenRequest(BaseModel):
     token: str = Field(min_length=10, max_length=255)
 
+    @field_validator("token")
+    @classmethod
+    def validate_token(cls, v: str) -> str:
+        s = v.strip()
+        if len(s) < 10:
+            raise ValueError("Token must be at least 10 characters")
+        if any(c.isspace() for c in s):
+            raise ValueError("Token cannot contain whitespace")
+        if not s.isascii():
+            raise ValueError("Token must contain only ASCII characters")
+        return s
+
 
 class GeminiKeyRequest(BaseModel):
     key: str = Field(min_length=20, max_length=255)
+
+    @field_validator("key")
+    @classmethod
+    def validate_key(cls, v: str) -> str:
+        s = v.strip()
+        if len(s) < 20:
+            raise ValueError("API key must be at least 20 characters")
+        if any(c.isspace() for c in s):
+            raise ValueError("API key cannot contain whitespace")
+        if not s.isascii():
+            raise ValueError("API key must contain only ASCII characters")
+        return s
 
 
 # ---------- github ----------
@@ -219,10 +243,28 @@ class DashboardStats(BaseModel):
     recent_analyses: list[AnalysisSummary]
 
 
+# ---------- snippet scanner ----------
+class SnippetScanRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=60000)
+    language: str = Field(default="Python", min_length=1, max_length=40)
+    filename: str | None = Field(default=None, max_length=120)
+    use_ai: bool = False
+
+
+class SnippetScanResponse(BaseModel):
+    filename: str
+    language: str
+    lines: int
+    mode: str
+    quality_score: float
+    duration_ms: int
+    issues: list[dict]
+
+
 # ---------- chat ----------
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(max_length=8000)
+    content: str = Field(max_length=12000)
 
 
 class ChatRequest(BaseModel):

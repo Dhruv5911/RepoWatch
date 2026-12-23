@@ -8,20 +8,36 @@ export function useAsync(fn, deps = []) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const fnRef = useRef(fn)
+  const reqIdRef = useRef(0)
+  const mountedRef = useRef(true)
   fnRef.current = fn
 
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const reload = useCallback(async () => {
+    const reqId = ++reqIdRef.current
     setLoading(true)
     setError('')
     try {
       const d = await fnRef.current()
-      setData(d)
+      if (mountedRef.current && reqId === reqIdRef.current) {
+        setData(d)
+      }
       return d
     } catch (e) {
-      setError(errorMessage(e))
+      if (mountedRef.current && reqId === reqIdRef.current) {
+        setError(errorMessage(e))
+      }
       return null
     } finally {
-      setLoading(false)
+      if (mountedRef.current && reqId === reqIdRef.current) {
+        setLoading(false)
+      }
     }
   }, [])
 

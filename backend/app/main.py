@@ -1,4 +1,5 @@
 """FastAPI application entry point."""
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -13,6 +14,7 @@ from app.core.logging import configure_logging, get_logger
 from app.database.session import init_db
 
 log = get_logger(__name__)
+_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 @asynccontextmanager
@@ -31,17 +33,11 @@ def create_app() -> FastAPI:
         description="AI-powered code review, security analysis, test generation, and RAG assistant.",
         lifespan=lifespan,
     )
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
-        req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        raw_id = request.headers.get("X-Request-ID", "")
+        req_id = raw_id if _REQ_ID_RE.fullmatch(raw_id) else uuid.uuid4().hex[:12]
         t0 = time.monotonic()
         try:
             response = await call_next(request)
@@ -53,6 +49,15 @@ def create_app() -> FastAPI:
         response.headers["X-Request-ID"] = req_id
         log.info("%s %s -> %s (%dms) [%s]", request.method, request.url.path, response.status_code, ms, req_id)
         return response
+
+    # Registered AFTER request_context so CORSMiddleware wraps it and 500s still get CORS headers.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     for r in (
         system.router,
         auth.router,

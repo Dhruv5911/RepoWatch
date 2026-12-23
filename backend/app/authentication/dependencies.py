@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.authentication.security import decode_access_token
@@ -36,7 +37,11 @@ def get_token_payload(
 
 
 def get_current_user(payload: dict = Depends(get_token_payload), db: Session = Depends(get_db)) -> User:
-    user = db.get(User, int(payload["sub"]))
+    try:
+        user_id = int(payload["sub"])
+    except (ValueError, TypeError, KeyError):
+        raise _UNAUTHORIZED
+    user = db.get(User, user_id)
     if user is None:
         raise _UNAUTHORIZED
     return user
@@ -48,4 +53,7 @@ def revoke(db: Session, payload: dict) -> None:
         db.add(RevokedToken(jti=payload["jti"], expires_at=exp))
     # Opportunistic cleanup of expired revocations
     db.query(RevokedToken).filter(RevokedToken.expires_at < datetime.now(timezone.utc)).delete()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()

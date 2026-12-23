@@ -5,6 +5,7 @@ stripped, file paths restricted to files that were actually analysed, and line
 numbers clamped to the real file length. The frontend renders everything as
 text (no raw HTML).
 """
+import math
 import re
 from typing import Any
 
@@ -59,6 +60,8 @@ def clamp_confidence(value: Any) -> float | None:
         f = float(value)
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(f):
+        return None
     if f > 1:  # model answered as a percentage
         f = f / 100
     return round(min(max(f, 0.0), 1.0), 2)
@@ -76,7 +79,7 @@ def clamp_line(value: Any, max_line: int) -> int | None:
 
 def resolve_path(candidate: Any, known_paths: set[str]) -> str | None:
     """Map an LLM-supplied path onto one of the analysed files, or None if it isn't one."""
-    p = clean_text(candidate, 1000).replace("\\", "/").lstrip("./")
+    p = re.sub(r"^(?:\./|/+)+", "", clean_text(candidate, 1000).replace("\\", "/"))
     if p in known_paths:
         return p
     matches = [k for k in known_paths if k.endswith("/" + p) or p.endswith("/" + k)]

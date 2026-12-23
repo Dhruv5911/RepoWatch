@@ -79,6 +79,9 @@ def _convert_issue(raw, by_path: dict[str, SourceFile], agent: str, default_cate
     src = by_path[path]
     line = clamp_line(raw.line_number, len(src.lines))
     end_line = clamp_line(raw.end_line, len(src.lines)) if raw.end_line else None
+    if end_line is not None and line is not None and end_line < line:
+        end_line = line
+    conf = clamp_confidence(raw.confidence)
     return Finding(
         title=clean_text(raw.title, 280) or "Code issue",
         file_path=path,
@@ -93,7 +96,7 @@ def _convert_issue(raw, by_path: dict[str, SourceFile], agent: str, default_cate
         language=src.language,
         source="ai",
         agent=agent,
-        confidence=clamp_confidence(raw.confidence) or 0.75,
+        confidence=conf if conf is not None else 0.75,
         cwe=clean_cwe(raw.cwe),
     )
 
@@ -216,14 +219,15 @@ def test_agent_node(state: ReviewState) -> dict:
             )
             out = generate_structured(prompt, user_prompt, TestBatchOutput, api_key=key)
             for rt in out.tests:
-                target = resolve_path(rt.target_file, set(by_path)) or rt.target_file
+                target = resolve_path(rt.target_file, set(by_path)) or clean_text(rt.target_file, 1000) or None
                 code = clean_code(rt.test_code, 12000)
                 if not code:
                     continue
+                fallback_name = f"tests/test_{target.split('/')[-1]}" if target else "tests/test_generated.py"
                 tests.append(TestSuggestion(
-                    file_path=clean_text(rt.file_path, 300) or f"tests/test_{target.split('/')[-1]}",
+                    file_path=clean_text(rt.file_path, 300) or fallback_name,
                     target_file=target,
-                    language=clean_text(rt.language, 40) or (by_path[target].language if target in by_path else None),
+                    language=clean_text(rt.language, 40) or (by_path[target].language if target and target in by_path else None),
                     framework=clean_text(rt.framework, 40) or "pytest",
                     description=clean_text(rt.description, 1000),
                     test_code=code,

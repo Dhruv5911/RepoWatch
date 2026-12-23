@@ -1,19 +1,42 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
+let scrollLockCount = 0
+let savedBodyOverflow = ''
+
+export function lockBodyScroll() {
+  if (scrollLockCount === 0) {
+    savedBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  }
+  scrollLockCount += 1
+}
+
+export function unlockBodyScroll() {
+  if (scrollLockCount <= 0) return
+  scrollLockCount -= 1
+  if (scrollLockCount === 0) {
+    document.body.style.overflow = savedBodyOverflow
+  }
+}
+
 function useOverlayBehavior(open, onClose) {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
     if (!open) return
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const onKey = (e) => e.key === 'Escape' && onClose?.()
+    lockBodyScroll()
+    const onKey = (e) => {
+      if (e.key === 'Escape') onCloseRef.current?.()
+    }
     window.addEventListener('keydown', onKey)
     return () => {
-      document.body.style.overflow = prevOverflow
+      unlockBodyScroll()
       window.removeEventListener('keydown', onKey)
     }
-  }, [open, onClose])
+  }, [open])
 }
 
 export default function Modal({ open, onClose, title, children, footer, width = 'max-w-md' }) {

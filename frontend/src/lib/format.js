@@ -53,10 +53,20 @@ export const SOURCE_LABELS = { ai: 'AI agent', static: 'Static analysis', semgre
 
 export const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : '')
 
+/** Parse ISO timestamps from FastAPI/SQLite as UTC when timezone offset is omitted. */
+export function parseTimestamp(iso) {
+  if (!iso) return null
+  if (iso instanceof Date) return Number.isNaN(iso.getTime()) ? null : iso
+  const s = String(iso).trim()
+  if (!s) return null
+  const normalized = s.includes('T') && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) ? `${s}Z` : s
+  const d = new Date(normalized)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
 export function formatDate(iso, withTime = true) {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
+  const d = parseTimestamp(iso)
+  if (!d) return '—'
   return d.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -66,8 +76,9 @@ export function formatDate(iso, withTime = true) {
 }
 
 export function timeAgo(iso) {
-  if (!iso) return '—'
-  const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  const d = parseTimestamp(iso)
+  if (!d) return '—'
+  const s = Math.floor((Date.now() - d.getTime()) / 1000)
   if (Number.isNaN(s)) return '—'
   if (s < 60) return 'just now'
   if (s < 3600) return `${Math.floor(s / 60)}m ago`
@@ -98,7 +109,22 @@ export const formatDuration = (ms) => {
   return `${(ms / 1000).toFixed(1)} s`
 }
 
-export const GITHUB_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9-_.]+\/[A-Za-z0-9-_.]+\/?$/
+export const GITHUB_URL_RE =
+  /^https?:\/\/(www\.)?github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}(?:\.git)?(?:\/(?:(?:tree|blob)\/[^?#]*)?)?(?:[?#].*)?$/
+
+/** Download text/data as a file with deferred object URL cleanup (safe on Firefox/Safari). */
+export function downloadBlob(content, filename, mime = 'text/plain;charset=utf-8') {
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 export async function copyText(text) {
   try {

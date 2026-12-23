@@ -71,6 +71,7 @@ class Analysis(Base):
     quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_issues: Mapped[int] = mapped_column(Integer, default=0)
     files_analyzed: Mapped[int] = mapped_column(Integer, default=0)
+    total_lines: Mapped[int] = mapped_column(Integer, default=0)
     language_counts: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     agent_runs: Mapped[list | None] = mapped_column(JSON, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -135,7 +136,7 @@ class CodeChunk(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     repository_id: Mapped[int] = mapped_column(ForeignKey("repositories.id", ondelete="CASCADE"), index=True)
-    analysis_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    analysis_id: Mapped[int | None] = mapped_column(ForeignKey("analysis.id", ondelete="CASCADE"), nullable=True, index=True)
     file_path: Mapped[str] = mapped_column(String(1000))
     start_line: Mapped[int] = mapped_column(Integer)
     end_line: Mapped[int] = mapped_column(Integer)

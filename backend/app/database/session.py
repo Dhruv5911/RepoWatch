@@ -13,14 +13,19 @@ class Base(DeclarativeBase):
 
 def _make_engine(url: str):
     kwargs: dict = {"pool_pre_ping": True}
-    if url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
+    is_sqlite = url.startswith("sqlite")
+    is_memory = ":memory:" in url
+    if is_sqlite:
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
     engine = create_engine(url, **kwargs)
-    if url.startswith("sqlite"):
+    if is_sqlite:
         @event.listens_for(engine, "connect")
-        def _fk_on(dbapi_conn, _):  # enforce ON DELETE CASCADE in SQLite
+        def _sqlite_pragmas(dbapi_conn, _):  # enforce ON DELETE CASCADE & concurrency safety
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA foreign_keys=ON")
+            cur.execute("PRAGMA busy_timeout=5000")
+            if not is_memory:
+                cur.execute("PRAGMA journal_mode=WAL")
             cur.close()
     return engine
 
@@ -32,20 +37,28 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 def configure_engine(url: str) -> None:
     """Re-bind the session factory (used by tests)."""
     global engine
+    engine.dispose()
     engine = _make_engine(url)
     SessionLocal.configure(bind=engine)
 
 
 def init_db() -> None:
-    from sqlalchemy import text
+    from sqlalchemy import inspect, text
     from app.database import models  # noqa: F401  (register models)
     Base.metadata.create_all(bind=engine)
-    # Lightweight additive migration for existing local DBs
-    with engine.begin() as conn:
-        try:
-            conn.execute(text("SELECT gemini_key_encrypted FROM users LIMIT 1"))
-        except Exception:
-            conn.execute(text("ALTER TABLE users ADD COLUMN gemini_key_encrypted TEXT"))
+    # Safe additive migrations for existing local SQLite & PostgreSQL databases
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "users" in tables:
+        user_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "gemini_key_encrypted" not in user_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN gemini_key_encrypted TEXT"))
+    if "analysis" in tables:
+        analysis_cols = {c["name"] for c in inspector.get_columns("analysis")}
+        if "total_lines" not in analysis_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE analysis ADD COLUMN total_lines INTEGER DEFAULT 0"))
 
 
 def get_db() -> Generator[Session, None, None]:

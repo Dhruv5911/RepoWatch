@@ -22,7 +22,8 @@ client.interceptors.response.use(
   (error) => {
     const status = error?.response?.status
     const url = error?.config?.url || ''
-    const isAuthCall = url.includes('/auth/login') || url.includes('/auth/register')
+    const isAuthCall =
+      url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/logout')
     if (status === 401 && !isAuthCall) {
       clearToken()
       const path = window.location.pathname

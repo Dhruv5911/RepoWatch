@@ -191,13 +191,26 @@ export default function Repositories() {
         open={Boolean(target)}
         title="Delete repository?"
         message={
-          target
-            ? `This will permanently delete "${target.repository_name}" along with all of its analyses, issues, and generated tests.`
-            : ''
+          target ? (
+            <div className="space-y-3">
+              <p>
+                This will permanently delete &quot;{target.repository_name}&quot; along with all of its analyses,
+                issues, and generated tests.
+              </p>
+              {deleteError && <InlineError message={deleteError} />}
+            </div>
+          ) : (
+            ''
+          )
         }
         confirmLabel="Delete repository"
         busy={deleting}
-        onCancel={() => !deleting && setTarget(null)}
+        onCancel={() => {
+          if (!deleting) {
+            setTarget(null)
+            setDeleteError('')
+          }
+        }}
         onConfirm={confirmDelete}
       />
     </div>

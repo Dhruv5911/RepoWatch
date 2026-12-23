@@ -51,18 +51,21 @@ function renderInline(text, keyPrefix = 'i') {
   return out
 }
 
+const FENCE_OPEN_RE = /^\s*```\s*([^\s`]*)(?:\s[^`]*)?$/
+const FENCE_CLOSE_RE = /^\s*```\s*$/
+
 function parseBlocks(src) {
   const lines = (src || '').replace(/\r\n/g, '\n').split('\n')
   const blocks = []
   let i = 0
   while (i < lines.length) {
     const line = lines[i]
-    const fence = /^\s*```\s*([\w+#.-]*)\s*$/.exec(line)
+    const fence = FENCE_OPEN_RE.exec(line)
     if (fence) {
       const lang = fence[1]
       const body = []
       i++
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+      while (i < lines.length && !FENCE_CLOSE_RE.test(lines[i])) {
         body.push(lines[i])
         i++
       }
@@ -107,11 +110,15 @@ function parseBlocks(src) {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^\s*```/.test(lines[i]) &&
+      !FENCE_OPEN_RE.test(lines[i]) &&
       !/^#{1,4}\s+/.test(lines[i]) &&
       !/^\s*[-*+]\s+/.test(lines[i]) &&
       !/^\s*\d+[.)]\s+/.test(lines[i])
     ) {
+      para.push(lines[i])
+      i++
+    }
+    if (para.length === 0) {
       para.push(lines[i])
       i++
     }

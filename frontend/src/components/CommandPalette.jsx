@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   ArrowUpRight,
   Bot,
+  Code2,
   FlaskConical,
   FolderGit2,
   LayoutDashboard,
@@ -15,12 +16,15 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { createDemoAnalysis, listRepositories } from '../api'
+import { errorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
+import { lockBodyScroll, unlockBodyScroll } from './Modal'
 
 const NAV_COMMANDS = [
   { id: 'nav-overview', group: 'Navigate', label: 'Overview', hint: 'Dashboard & analytics', icon: LayoutDashboard, to: '/app' },
   { id: 'nav-repos', group: 'Navigate', label: 'Repositories', hint: 'Connected GitHub repos', icon: FolderGit2, to: '/app/repositories' },
   { id: 'nav-analyze', group: 'Navigate', label: 'New analysis', hint: 'Inspect a GitHub repo', icon: Plus, to: '/app/analyze' },
+  { id: 'nav-quickscan', group: 'Navigate', label: 'Quick scan', hint: 'Scan a pasted code snippet', icon: Code2, to: '/app/quick-scan' },
   { id: 'nav-reviews', group: 'Navigate', label: 'Code reviews', hint: 'Cross-repo issue explorer', icon: ListChecks, to: '/app/reviews' },
   { id: 'nav-security', group: 'Navigate', label: 'Security reports', hint: 'Vulnerabilities & CWEs', icon: ShieldAlert, to: '/app/security' },
   { id: 'nav-assistant', group: 'Navigate', label: 'AI assistant', hint: 'Repo-aware RAG chat', icon: Bot, to: '/app/assistant' },
@@ -35,20 +39,27 @@ export default function CommandPalette({ open, onClose }) {
   const [repos, setRepos] = useState([])
   const [activeIdx, setActiveIdx] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     if (!open) return
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    let cancelled = false
+    lockBodyScroll()
     setQuery('')
     setActiveIdx(0)
+    setError('')
     const timer = setTimeout(() => inputRef.current?.focus(), 10)
     listRepositories()
-      .then((list) => setRepos(Array.isArray(list) ? list : []))
-      .catch(() => setRepos([]))
+      .then((list) => {
+        if (!cancelled) setRepos(Array.isArray(list) ? list : [])
+      })
+      .catch(() => {
+        if (!cancelled) setRepos([])
+      })
     return () => {
+      cancelled = true
       clearTimeout(timer)
-      document.body.style.overflow = prevOverflow
+      unlockBodyScroll()
     }
   }, [open])
 
@@ -62,10 +73,13 @@ export default function CommandPalette({ open, onClose }) {
         icon: FlaskConical,
         action: async () => {
           setBusy(true)
+          setError('')
           try {
             const a = await createDemoAnalysis()
             onClose()
             navigate(`/app/analyses/${a.id}`)
+          } catch (e) {
+            setError(errorMessage(e, 'Could not start demo analysis'))
           } finally {
             setBusy(false)
           }
@@ -109,38 +123,44 @@ export default function CommandPalette({ open, onClose }) {
 
   useEffect(() => {
     setActiveIdx(0)
+    setError('')
   }, [query])
 
+  const stateRef = useRef({ allItems, activeIdx, busy, onClose, navigate })
+  stateRef.current = { allItems, activeIdx, busy, onClose, navigate }
+
   const runItem = (item) => {
-    if (!item || busy) return
+    if (!item || stateRef.current.busy) return
     if (item.action) {
       item.action()
     } else if (item.to) {
-      onClose()
-      navigate(item.to)
+      stateRef.current.onClose()
+      stateRef.current.navigate(item.to)
     }
   }
 
   useEffect(() => {
     if (!open) return
     const onKey = (e) => {
+      const { allItems: items, activeIdx: idx, onClose: close } = stateRef.current
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        e.stopPropagation()
+        close()
       } else if (e.key === 'ArrowDown') {
         e.preventDefault()
-        setActiveIdx((i) => (allItems.length ? (i + 1) % allItems.length : 0))
+        setActiveIdx((i) => (items.length ? (i + 1) % items.length : 0))
       } else if (e.key === 'ArrowUp') {
         e.preventDefault()
-        setActiveIdx((i) => (allItems.length ? (i - 1 + allItems.length) % allItems.length : 0))
-      } else if (e.key === 'Enter' && allItems[activeIdx]) {
+        setActiveIdx((i) => (items.length ? (i - 1 + items.length) % items.length : 0))
+      } else if (e.key === 'Enter' && items[idx]) {
         e.preventDefault()
-        runItem(allItems[activeIdx])
+        runItem(items[idx])
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open])
 
   if (!open) return null
 
@@ -177,6 +197,12 @@ export default function CommandPalette({ open, onClose }) {
             ESC
           </kbd>
         </div>
+
+        {error && (
+          <div className="px-4 py-2 border-b border-bad/25 bg-bad/10 text-[12.5px] text-[#ff9c9f]">
+            {error}
+          </div>
+        )}
 
         <div className="max-h-[340px] overflow-y-auto p-2 space-y-2">
           {grouped.length === 0 ? (

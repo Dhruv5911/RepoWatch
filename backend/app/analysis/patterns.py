@@ -140,13 +140,19 @@ def analyze_patterns(src: SourceFile, max_per_rule: int = 5) -> list[Finding]:
             if len(line) > 1000:  # minified / generated line
                 continue
             stripped = line.strip()
-            if stripped.startswith("/*"):
-                in_block_comment = "*/" not in stripped
-            elif in_block_comment:
-                in_block_comment = "*/" not in stripped
-                continue
+            is_comment = False
+            if in_block_comment:
+                is_comment = True
+                if "*/" in stripped:
+                    in_block_comment = False
+            elif stripped.startswith("/*"):
+                is_comment = True
+                if "*/" not in stripped:
+                    in_block_comment = True
+            elif stripped.startswith(("//", "#", "*")):
+                is_comment = True
             # Skip comment lines for code rules (secrets still count in comments)
-            if not rule.id.startswith(("secret.", "any.")) and stripped.startswith(("//", "#", "*")):
+            if is_comment and not rule.id.startswith(("secret.", "any.")):
                 continue
             if rule.pattern.search(line):
                 findings.append(Finding(
