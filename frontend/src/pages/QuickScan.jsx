@@ -16,6 +16,18 @@ import { errorMessage } from '../api/client'
 import { formatDuration, formatScore, scoreTone } from '../lib/format'
 
 const LANGUAGES = ['Python', 'JavaScript', 'TypeScript', 'Java', 'Go', 'PHP', 'Ruby', 'Dockerfile', 'YAML']
+const DEFAULT_FILENAMES = {
+  Python: 'snippet.py',
+  JavaScript: 'snippet.js',
+  TypeScript: 'snippet.ts',
+  Java: 'Snippet.java',
+  Go: 'snippet.go',
+  PHP: 'snippet.php',
+  Ruby: 'snippet.rb',
+  Dockerfile: 'Dockerfile',
+  YAML: 'config.yml',
+}
+const DEFAULT_FILENAME_VALUES = new Set(Object.values(DEFAULT_FILENAMES))
 
 const PRESETS = [
   {
@@ -149,7 +161,12 @@ export default function QuickScan() {
               <Select
                 id="qs-lang"
                 value={language}
-                onChange={(val) => setLanguage(val)}
+                onChange={(val) => {
+                  setLanguage(val)
+                  if (!filename.trim() || DEFAULT_FILENAME_VALUES.has(filename.trim())) {
+                    setFilename(DEFAULT_FILENAMES[val] || 'snippet.txt')
+                  }
+                }}
                 options={LANGUAGES.map((l) => ({ value: l, label: l }))}
               />
             </div>
@@ -194,6 +211,12 @@ export default function QuickScan() {
               id="qs-code"
               value={code}
               onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !scanning && code.trim()) {
+                  e.preventDefault()
+                  runScan()
+                }
+              }}
               spellCheck={false}
               rows={15}
               placeholder="Paste Python, JavaScript, TypeScript, Go, Java, PHP, YAML, or Dockerfile content…"
@@ -239,6 +262,9 @@ export default function QuickScan() {
               ) : (
                 <>
                   <Play size={14} /> Scan snippet
+                  <kbd className="ml-1 rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10.5px] font-normal">
+                    Ctrl+↵
+                  </kbd>
                 </>
               )}
             </button>

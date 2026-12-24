@@ -32,7 +32,7 @@ Rate-limited requests return `429` with `detail` and a `Retry-After` header.
 
 ### `GET /health`
 ```json
-{ "status": "ok", "version": "1.0.0", "ai_enabled": true, "model": "gemini-2.5-flash",
+{ "status": "ok", "version": "1.0.0", "ai_enabled": true, "model": "gemini-3.5-flash",
   "semgrep_available": false, "langgraph_available": true, "database": "postgresql" }
 ```
 
@@ -49,7 +49,8 @@ Body `{ "email": "...", "password": "..." }` → `200` `TokenResponse`
 // TokenResponse
 { "access_token": "jwt", "token_type": "bearer", "expires_in": 86400, "user": User }
 // User
-{ "id": 1, "name": "Ada", "email": "ada@example.com", "created_at": "ISO8601", "has_github_token": false }
+{ "id": 1, "name": "Ada", "email": "ada@example.com", "created_at": "ISO8601",
+  "has_github_token": false, "has_gemini_key": false }
 ```
 
 ### `POST /auth/logout` → `204` (revokes the current token server-side)
@@ -57,6 +58,9 @@ Body `{ "email": "...", "password": "..." }` → `200` `TokenResponse`
 ### `PUT /auth/github-token`
 Body `{ "token": "ghp_..." }` → `User`. The token is validated against GitHub, encrypted at rest (Fernet) and never returned.
 ### `DELETE /auth/github-token` → `User`
+### `PUT /auth/gemini-key`
+Body `{ "key": "..." }` → `User`. Validated live against Gemini, encrypted at rest (Fernet) and never returned.
+### `DELETE /auth/gemini-key` → `User`
 
 ## GitHub
 
@@ -106,6 +110,17 @@ Analyses the bundled intentionally-vulnerable sample project. Mode is `demo`
 and the repository name is suffixed with `(demo)`. Results are produced by the
 real pipeline, never fabricated.
 
+### `POST /analyses/snippet` → `200` `SnippetScanResponse`
+Runs an instant in-memory static (and optional single-shot Gemini AI) scan on a pasted code snippet. Code is never written to disk or executed.
+```json
+// Request
+{ "code": "def f(x): ...", "language": "Python", "filename": "auth.py", "use_ai": false }
+
+// Response
+{ "filename": "auth.py", "language": "Python", "lines": 12, "mode": "static_only",
+  "quality_score": 78.4, "duration_ms": 14, "issues": [ /* Issue-shaped objects with patch */ ] }
+```
+
 ### `GET /analyses?repository_id=` → `AnalysisSummary[]`
 ```json
 // AnalysisSummary
@@ -137,7 +152,7 @@ Exports the analysis report as JSON, Markdown (`text/markdown`), or SARIF 2.1.0.
 
 ## Issues (across all of the user's repositories)
 
-### `GET /issues?severity=&category=&language=&repository_id=&analysis_id=&source=&verification_status=&limit=200`
+### `GET /issues?severity=&category=&language=&repository_id=&analysis_id=&source=&verification_status=&latest_only=true&limit=200`
 ```json
 // Issue
 { "id": 1, "analysis_id": 7, "repository_id": 1, "repository_name": "owner/repo",
@@ -152,10 +167,12 @@ Exports the analysis report as JSON, Markdown (`text/markdown`), or SARIF 2.1.0.
 
 ### `PATCH /issues/{id}`
 Body `{ "verification_status": "confirmed" }` → `Issue`. This is the human-approval
-step; RepoWatch never writes to repositories.
+step; RepoWatch never writes to repositories. Marking an issue `false_positive` or
+`fixed` automatically recalculates the parent analysis's `quality_score`.
 
 ### `PATCH /issues/bulk`
 Body `{ "issue_ids": [1, 2], "verification_status": "confirmed" }` → `{ "updated": 2, "verification_status": "confirmed" }`.
+Also recalculates `quality_score` for affected completed analyses.
 
 ## Generated tests
 
