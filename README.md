@@ -55,4 +55,4 @@ docker compose up --build
 See [docs/API.md](docs/API.md) for the complete REST API specification, enumerations, and request/response schemas.
 
 ## Quick Scan
-Use `/app/quick-scan` to inspect pasted snippets in memory.
+Use `/app/quick-scan` to inspect pasted snippets in memory. Supports Python, JavaScript, TypeScript, Go, Java, PHP, Ruby, Dockerfile, and YAML.
