@@ -121,3 +121,31 @@ def test_www_authenticate_bearer_not_flagged_as_secret():
     assert len(findings) == 1
     assert findings[0].severity == "critical"
     assert findings[0].cwe == "CWE-798"
+
+
+def test_block_comments_skip_code_rules_but_scan_secrets():
+    src = SourceFile(
+        path="src/legacy.js",
+        language="JavaScript",
+        content=(
+            "/* eval(userInput); */\n"
+            "/*\n"
+            '  api_key = "demo-hardcoded-value-12345"\n'
+            "*/\n"
+        ),
+    )
+    findings = analyze_patterns(src)
+    titles = " | ".join(f.title for f in findings)
+    assert "Dynamic code evaluation" not in titles
+    assert "Hard-coded credential" in titles
+
+
+def test_snippet_clamps_inverted_end_line():
+    src = SourceFile(
+        path="app/sample.py",
+        language="Python",
+        content="a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n",
+    )
+    snip = src.snippet(line=3, end_line=1, context=1)
+    assert snip is not None
+    assert "c = 3" in snip
