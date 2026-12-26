@@ -5,15 +5,18 @@ AI-powered code review, security analysis, unit test generation, and repository-
 ## Architecture
 
 - **Frontend** (`frontend/`): React 18, Vite, Tailwind CSS v4, Lucide icons, Recharts, Axios.
-- **Backend** (`backend/`): FastAPI, Pydantic v2, SQLAlchemy 2.0, PostgreSQL (with zero-setup SQLite fallback for local dev), JWT auth + bcrypt + Fernet-encrypted GitHub PAT storage.
+- **Backend** (`backend/`): FastAPI, Pydantic v2, SQLAlchemy 2.0, PostgreSQL (with zero-setup SQLite fallback for local dev), JWT auth + bcrypt + Fernet-encrypted GitHub PAT and per-user Gemini API key storage.
 - **Static & AST Analysis** (`backend/app/analysis/`): Python AST visitor (SQLi, `eval`/`exec`, `pickle`, `yaml.load`, shell injection, hardcoded secrets, mutable defaults, cyclomatic complexity), language-aware regex rules (JS/TS, Java, Go, PHP, Docker, configs), and optional Semgrep CLI integration.
-- **Multi-Agent AI Review** (`backend/app/agents/`): Four specialized LangGraph agents powered by Gemini (`gemini-2.5-flash` structured JSON outputs):
+- **Multi-Agent AI Review** (`backend/app/agents/`): Four specialized LangGraph agents powered by Gemini (`gemini-3.5-flash` structured JSON outputs with automatic fallback to `gemini-3.5-flash-lite`):
   1. **Bug Detection Agent** — logic errors, null/None dereferences, resource leaks, performance issues.
   2. **Security Analysis Agent** — injections, hardcoded credentials, unsafe auth, CWE classification.
   3. **Test Generation Agent** — unit tests & edge cases (never executed automatically).
   4. **Code Explanation Agent** — maintainability, refactoring suggestions, architecture summary.
 - **Repository-Aware RAG Assistant** (`backend/app/rag/`): Line-bounded chunking with hybrid BM25 + Gemini embedding retrieval so only top-ranked code chunks and findings are sent to the LLM.
-- **Human-in-the-Loop Approval**: Confirm / False Positive / Mark Fixed triage, unified diff patch copy, and explicit test approval — RepoWatch never writes to repositories or executes untrusted code.
+- **Human-in-the-Loop Approval**: Confirm / False Positive / Mark Fixed triage, unified diff patch copy, automatic quality score recalculation, and explicit test approval — RepoWatch never writes to repositories or executes untrusted code.
+- **Quick Snippet Scanner** (`/app/quick-scan` & `POST /api/analyses/snippet`): Instant in-memory static or optional Gemini AI scan for pasted snippets with presets and `Ctrl+Enter` / `⌘+Enter` run shortcut.
+- **Quality Gate & Exports**: Passing/Warning/Failing gate badge, copyable Shields.io README score badge, interactive run-to-run diff comparison, and exports to SARIF 2.1.0, Markdown, and JSON.
+- **Workspace Productivity**: macOS Spotlight-style `⌘K` / `Ctrl+K` command palette, issue search/sort, bulk triage, **Ask AI** deep-links from any finding, and clickable RAG source inspection with highlighted lines.
 
 ## Running Locally (Development)
 
