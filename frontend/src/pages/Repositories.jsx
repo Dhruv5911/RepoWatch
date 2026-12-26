@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ExternalLink, FlaskConical, FolderGit2, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ExternalLink, FlaskConical, FolderGit2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
+import Select from '../components/Select'
 import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
 import { PageLoader } from '../components/Spinner'
 import { ModeBadge, StatusBadge } from '../components/Badges'
@@ -18,6 +19,34 @@ export default function Repositories() {
   const [target, setTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [query, setQuery] = useState('')
+  const [sortBy, setSortBy] = useState('recent')
+
+  const repos = data || []
+  const filteredRepos = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const matched = q
+      ? repos.filter(
+          (r) =>
+            r.repository_name?.toLowerCase().includes(q) ||
+            r.primary_language?.toLowerCase().includes(q),
+        )
+      : repos
+    return [...matched].sort((a, b) => {
+      if (sortBy === 'name') {
+        return (a.repository_name || '').localeCompare(b.repository_name || '')
+      }
+      if (sortBy === 'score_desc') {
+        return (b.last_analysis?.quality_score ?? -1) - (a.last_analysis?.quality_score ?? -1)
+      }
+      if (sortBy === 'score_asc') {
+        return (a.last_analysis?.quality_score ?? 999) - (b.last_analysis?.quality_score ?? 999)
+      }
+      const ta = new Date(a.last_analysis?.created_at || a.created_at || 0).getTime()
+      const tb = new Date(b.last_analysis?.created_at || b.created_at || 0).getTime()
+      return tb - ta
+    })
+  }, [repos, query, sortBy])
 
   if (loading && !data) return <PageLoader label="Loading repositories…" />
 
@@ -45,8 +74,6 @@ export default function Repositories() {
     )
   }
 
-  const repos = data || []
-
   const confirmDelete = async () => {
     if (!target) return
     setDeleting(true)
@@ -65,7 +92,7 @@ export default function Repositories() {
   return (
     <div className="anim-rise">
       {header}
-      {deleteError && (
+      {deleteError && !target && (
         <div className="mb-4">
           <InlineError message={deleteError} />
         </div>
@@ -85,6 +112,54 @@ export default function Repositories() {
           </EmptyState>
         </div>
       ) : (
+        <div className="space-y-3">
+          <div className="card p-3 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-3 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search repositories or language…"
+                aria-label="Search repositories"
+                className="input pl-8 h-9 text-[12.5px]"
+              />
+            </div>
+            <Select
+              value={sortBy}
+              onChange={(val) => setSortBy(val)}
+              ariaLabel="Sort repositories"
+              className="min-w-[170px]"
+              options={[
+                { value: 'recent', label: 'Sort: Most recent' },
+                { value: 'score_desc', label: 'Sort: Highest score' },
+                { value: 'score_asc', label: 'Sort: Lowest score' },
+                { value: 'name', label: 'Sort: Name (A–Z)' },
+              ]}
+            />
+            {query && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setQuery('')}>
+                Clear
+              </button>
+            )}
+            <span className="ml-auto text-[12px] text-fg-3 tabular-nums px-1">
+              {filteredRepos.length} {filteredRepos.length === 1 ? 'repository' : 'repositories'}
+            </span>
+          </div>
+
+          {!filteredRepos.length ? (
+            <div className="card">
+              <EmptyState
+                icon={FolderGit2}
+                title="No matching repositories"
+                description="Try clearing your search query to see all analysed repositories."
+              >
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuery('')}>
+                  Clear search
+                </button>
+              </EmptyState>
+            </div>
+          ) : (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="table-base">
@@ -101,7 +176,7 @@ export default function Repositories() {
                 </tr>
               </thead>
               <tbody>
-                {repos.map((r) => {
+                {filteredRepos.map((r) => {
                   const last = r.last_analysis
                   return (
                     <tr
@@ -184,6 +259,8 @@ export default function Repositories() {
               </tbody>
             </table>
           </div>
+        </div>
+          )}
         </div>
       )}
 
