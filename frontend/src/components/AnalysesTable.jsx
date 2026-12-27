@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom'
+import { ArrowUpRight } from 'lucide-react'
 import { ModeBadge, StatusBadge } from './Badges'
 import { formatScore, scoreTone, timeAgo } from '../lib/format'
 
@@ -17,13 +18,15 @@ export default function AnalysesTable({ analyses }) {
             <th className="text-right">Issues</th>
             <th className="text-right">Score</th>
             <th className="text-right">Started</th>
+            <th className="w-8" aria-hidden="true" />
           </tr>
         </thead>
         <tbody>
           {analyses.map((a) => (
             <tr
               key={a.id}
-              className="row-link"
+              className="row-link group"
+              aria-label={`Open analysis ${a.id} for ${a.repository_name}`}
               onClick={() => navigate(`/app/analyses/${a.id}`)}
               tabIndex={0}
               onKeyDown={(e) => e.key === 'Enter' && navigate(`/app/analyses/${a.id}`)}
@@ -44,6 +47,13 @@ export default function AnalysesTable({ analyses }) {
                 {formatScore(a.quality_score)}
               </td>
               <td className="text-right text-fg-3 text-[12px] whitespace-nowrap">{timeAgo(a.created_at)}</td>
+              <td className="text-right">
+                <ArrowUpRight
+                  size={14}
+                  className="inline text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
+                  aria-hidden="true"
+                />
+              </td>
             </tr>
           ))}
         </tbody>
