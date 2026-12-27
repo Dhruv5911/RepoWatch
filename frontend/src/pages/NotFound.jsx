@@ -9,6 +9,11 @@ export default function NotFound({ inApp = false }) {
         <Link to={inApp ? '/app' : '/'} className="btn btn-secondary">
           {inApp ? 'Back to overview' : 'Back home'}
         </Link>
+        {inApp && (
+          <Link to="/app/analyze" className="btn btn-primary">
+            New analysis
+          </Link>
+        )}
       </EmptyState>
     </div>
   )
