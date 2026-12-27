@@ -68,3 +68,67 @@ def test_langgraph_parallel_agents_with_mocked_llm(monkeypatch):
     finally:
         monkeypatch.delenv("GEMINI_API_KEY", raising=False)
         get_settings.cache_clear()
+
+
+def test_retrieve_chunks_and_history_normalization(tmp_path):
+    from app.database.models import Analysis, Repository, User
+    from app.database.session import SessionLocal, configure_engine, init_db
+    from app.rag import retriever
+    from app.schemas import ChatTurn
+
+    db_file = tmp_path / "rag_test.db"
+    configure_engine(f"sqlite:///{db_file}")
+    init_db()
+
+    db = SessionLocal()
+    try:
+        user = User(name="RAG Tester", email="rag@example.com", password_hash="hashed")
+        db.add(user)
+        db.flush()
+        repo = Repository(
+            user_id=user.id,
+            github_url="https://github.com/test/rag-repo",
+            repository_name="test/rag-repo",
+            primary_language="Python",
+        )
+        db.add(repo)
+        db.flush()
+        analysis = Analysis(repository_id=repo.id, status="completed", mode="static_only")
+        db.add(analysis)
+        db.commit()
+        db.refresh(repo)
+        db.refresh(analysis)
+
+        files = [
+            SourceFile("app/billing.py", "Python", "def charge_card(amount):\n    return amount * 100\n"),
+            SourceFile("app/utils.py", "Python", "def helper(value):\n    return str(value).strip()\n"),
+        ]
+        assert retriever.index_repository_chunks(db, repo.id, analysis.id, files, api_key="") == 2
+
+        ranked = retriever.retrieve_chunks(db, repo.id, "Explain billing.py", top_k=2, api_key="")
+        assert ranked[0][0].file_path == "app/billing.py"
+
+        captured: list[dict] = []
+
+        def fake_generate_text(_system_prompt, contents, api_key=None):
+            captured.extend(contents)
+            return "Normalized OK"
+
+        history = [
+            ChatTurn(role="assistant", content="Leading assistant should be dropped"),
+            ChatTurn(role="user", content="First question"),
+            ChatTurn(role="user", content="Follow-up detail"),
+            ChatTurn(role="assistant", content="Prior answer"),
+        ]
+        with patch.object(retriever, "generate_text", side_effect=fake_generate_text):
+            res = retriever.answer_question(
+                db, repo, analysis, "Final question", history, api_key="mock-key-for-test"
+            )
+
+        assert res["mode"] == "ai"
+        assert [t["role"] for t in captured] == ["user", "assistant", "user"]
+        assert "First question" in captured[0]["content"]
+        assert "Follow-up detail" in captured[0]["content"]
+        assert captured[2]["content"] == "Final question"
+    finally:
+        db.close()
