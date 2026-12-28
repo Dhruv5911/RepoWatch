@@ -3,9 +3,15 @@ import Logo from '../components/Logo'
 
 export default function AuthShell({ title, subtitle, children, footer }) {
   return (
-    <div className="min-h-screen flex flex-col bg-ink-900">
+    <div
+      className="min-h-screen flex flex-col bg-[#020202]"
+      style={{
+        backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px)',
+        backgroundSize: '24px 24px',
+      }}
+    >
       <header className="h-16 flex items-center px-6">
-        <Link to="/">
+        <Link to="/" aria-label="RepoWatch home">
           <Logo />
         </Link>
       </header>
