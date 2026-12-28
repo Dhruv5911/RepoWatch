@@ -15,13 +15,13 @@ export default function EmptyState({ icon: Icon, title, description, children, c
 
 export function ErrorState({ message, onRetry }) {
   return (
-    <div className="card border-bad/30 bg-bad/5 px-5 py-4 flex items-start justify-between gap-4">
+    <div className="card border-bad/30 bg-bad/5 px-5 py-4 flex items-start justify-between gap-4" role="alert">
       <div>
         <div className="text-[13px] font-medium text-[#ff8a8d]">Could not load data</div>
         <div className="mt-1 text-[13px] text-fg-2">{message}</div>
       </div>
       {onRetry && (
-        <button className="btn btn-secondary btn-sm" onClick={onRetry}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
           Retry
         </button>
       )}
