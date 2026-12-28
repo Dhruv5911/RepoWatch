@@ -1,14 +1,27 @@
 export default function Tabs({ tabs, active, onChange, className = '' }) {
+  const handleKeyDown = (e, idx) => {
+    if (!tabs.length) return
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      onChange(tabs[(idx + 1) % tabs.length].id)
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      onChange(tabs[(idx - 1 + tabs.length) % tabs.length].id)
+    }
+  }
+
   return (
     <div className={`flex items-center gap-1 border-b border-line overflow-x-auto ${className}`} role="tablist">
-      {tabs.map((t) => {
+      {tabs.map((t, idx) => {
         const on = t.id === active
         return (
           <button
             key={t.id}
+            type="button"
             role="tab"
             aria-selected={on}
             onClick={() => onChange(t.id)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
             className={`relative h-10 px-3 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
               on ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
             }`}
