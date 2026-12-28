@@ -35,6 +35,7 @@ def test_health_and_auth_and_demo_flow():
         h = client.get("/api/health")
         assert h.status_code == 200
         assert h.json()["status"] == "ok"
+        assert "fallback_model" in h.json()
 
         # Register
         reg = client.post("/api/auth/register", json={
@@ -122,3 +123,12 @@ def test_health_and_auth_and_demo_flow():
         out = client.post("/api/auth/logout", headers=headers)
         assert out.status_code == 204
         assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_health_includes_fallback_model_and_unauth_blocked():
+    with TestClient(app) as client:
+        h = client.get("/api/health")
+        assert h.status_code == 200
+        assert h.json()["fallback_model"] == get_settings().gemini_fallback_model
+        assert client.get("/api/repositories").status_code == 401
+        assert client.get("/api/dashboard/stats").status_code == 401
