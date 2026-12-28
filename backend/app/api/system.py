@@ -21,6 +21,7 @@ def health():
         "version": s.version,
         "ai_enabled": s.ai_enabled,
         "model": s.gemini_model,
+        "fallback_model": s.gemini_fallback_model,
         "semgrep_available": semgrep_available(),
         "langgraph_available": lg,
         "database": db_kind,
