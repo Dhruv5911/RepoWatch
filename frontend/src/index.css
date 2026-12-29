@@ -209,6 +209,18 @@
   transform: scale(0.96);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.repo-box-frame {
+  transition: background-color 200ms var(--ease-out-quint), border-color 200ms var(--ease-out-quint), transform 200ms var(--ease-out-quint);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

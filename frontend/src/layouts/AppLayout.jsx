@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  ArrowUpRight,
+  Activity,
   Bot,
+  CheckCircle2,
   Code2,
+  FlaskConical,
   FolderGit2,
+  KeyRound,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -17,8 +20,11 @@ import {
 } from 'lucide-react'
 import Logo, { LogoMark } from '../components/Logo'
 import CommandPalette from '../components/CommandPalette'
+import Spinner from '../components/Spinner'
 import { useAuth } from '../context/AuthContext'
 import { useHealth } from '../hooks/useAsync'
+import { createDemoAnalysis } from '../api'
+import { errorMessage } from '../api/client'
 
 const RAIL_ITEMS = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -69,6 +75,7 @@ function MobileDrawer({ open, onClose }) {
             <Logo />
           </NavLink>
           <button
+            type="button"
             className="grid place-items-center size-8 rounded-full border border-white/10 text-fg-2 hover:text-fg"
             onClick={onClose}
             aria-label="Close navigation"
@@ -89,7 +96,7 @@ function MobileDrawer({ open, onClose }) {
                 }`
               }
             >
-              <Icon size={16} strokeWidth={1.6} />
+              <Icon size={17} strokeWidth={1.6} />
               {label}
             </NavLink>
           ))}
@@ -104,7 +111,7 @@ function MobileDrawer({ open, onClose }) {
               }`
             }
           >
-            <SettingsIcon size={16} strokeWidth={1.6} />
+            <SettingsIcon size={17} strokeWidth={1.6} />
             Settings
           </NavLink>
         </div>
@@ -113,15 +120,54 @@ function MobileDrawer({ open, onClose }) {
   )
 }
 
+function useClickOutside(ref, active, onOutside) {
+  useEffect(() => {
+    if (!active) return
+    const handle = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) onOutside()
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') onOutside()
+    }
+    document.addEventListener('mousedown', handle)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', handle)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [ref, active, onOutside])
+}
+
 export default function AppLayout() {
   const { user, logout } = useAuth()
+  const { health, error: healthError } = useHealth()
   const navigate = useNavigate()
   const location = useLocation()
+
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [railExpanded, setRailExpanded] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [searchText, setSearchText] = useState('')
+
+  const [createOpen, setCreateOpen] = useState(false)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [demoBusy, setDemoBusy] = useState(false)
+  const [demoError, setDemoError] = useState('')
+
+  const createRef = useRef(null)
+  const statusRef = useRef(null)
+  const profileRef = useRef(null)
+
+  useClickOutside(createRef, createOpen, () => setCreateOpen(false))
+  useClickOutside(statusRef, statusOpen, () => setStatusOpen(false))
+  useClickOutside(profileRef, profileOpen, () => setProfileOpen(false))
 
   useEffect(() => {
     setMobileOpen(false)
+    setCreateOpen(false)
+    setStatusOpen(false)
+    setProfileOpen(false)
   }, [location.pathname])
 
   useEffect(() => {
@@ -136,14 +182,40 @@ export default function AppLayout() {
   }, [])
 
   const onLogout = async () => {
+    setProfileOpen(false)
     await logout()
     navigate('/login')
   }
 
-  const activeItem =
-    RAIL_ITEMS.find((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to))) ||
-    (location.pathname.startsWith('/app/settings') ? { label: 'Settings' } : { label: 'Analysis' })
+  const handleGlobalSearch = (e) => {
+    e.preventDefault()
+    const q = searchText.trim()
+    if (!q) {
+      setPaletteOpen(true)
+      return
+    }
+    const target =
+      q.toLowerCase().startsWith('cwe') || location.pathname.startsWith('/app/reviews')
+        ? `/app/reviews?q=${encodeURIComponent(q)}`
+        : `/app/repositories?q=${encodeURIComponent(q)}`
+    navigate(target)
+  }
 
+  const handleStartDemo = async () => {
+    setDemoBusy(true)
+    setDemoError('')
+    try {
+      const a = await createDemoAnalysis()
+      setCreateOpen(false)
+      navigate(`/app/analyses/${a.id}`)
+    } catch (e) {
+      setDemoError(errorMessage(e, 'Could not start demo analysis'))
+    } finally {
+      setDemoBusy(false)
+    }
+  }
+
+  const aiReady = Boolean(health?.ai_enabled || user?.has_gemini_key)
   const initials = (user?.name || user?.email || 'U')
     .split(/\s+/)
     .slice(0, 2)
@@ -154,184 +226,390 @@ export default function AppLayout() {
     <div
       className="min-h-screen bg-[#020202] text-fg flex flex-col"
       style={{
-        backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px)',
+        backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px)',
         backgroundSize: '24px 24px',
       }}
     >
       <MobileDrawer open={mobileOpen} onClose={() => setMobileOpen(false)} />
 
-      {/* Floating Top Bar */}
-      <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 flex items-center justify-between gap-3 bg-[#020202]/80 backdrop-blur-md border-b border-white/[0.06]">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Top Bar — pill search, + Create menu, status & circular profile ID */}
+      <header className="sticky top-0 z-30 h-16 px-3 sm:px-5 flex items-center justify-between gap-3 bg-[#020202]/90 backdrop-blur-md border-b border-white/[0.06]">
+        {/* Left: Menu toggle + Logo */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
-            className="lg:hidden grid place-items-center size-9 rounded-xl border border-white/10 bg-[#0A0A0C] text-fg-2 hover:text-fg"
+            type="button"
+            className="lg:hidden grid place-items-center size-10 rounded-full hover:bg-white/[0.08] text-fg-2 hover:text-fg transition-colors"
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation"
           >
-            <Menu size={17} />
+            <Menu size={20} strokeWidth={1.7} />
+          </button>
+          <button
+            type="button"
+            className="hidden lg:grid place-items-center size-10 rounded-full hover:bg-white/[0.08] text-fg-2 hover:text-fg transition-colors"
+            onClick={() => setRailExpanded((v) => !v)}
+            aria-label={railExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
+            aria-expanded={railExpanded}
+          >
+            <Menu size={20} strokeWidth={1.7} />
           </button>
 
-          <Link
-            to="/"
-            title="RepoWatch Home"
-            className="grid place-items-center size-9 rounded-xl border border-white/10 bg-[#0A0A0C] hover:border-white/20 transition-colors"
-          >
-            <LogoMark size={20} />
+          <Link to="/app" className="flex items-center gap-2 pl-0.5 pr-2 py-1 rounded-xl hover:bg-white/[0.04] transition-colors">
+            <span className="hidden sm:block">
+              <Logo />
+            </span>
+            <span className="sm:hidden">
+              <LogoMark size={24} />
+            </span>
           </Link>
-
-          <span className="hidden sm:inline-flex items-center gap-2 h-8 px-3.5 rounded-full bg-accent text-[#020202] text-[12.5px] font-medium">
-            {activeItem.label}
-            <span className="size-1.5 rounded-full bg-[#020202]/70" />
-          </span>
-
-          <nav className="hidden md:flex items-center gap-1.5 ml-1">
-            <NavLink
-              to="/app/repositories"
-              className={({ isActive }) =>
-                `h-8 px-3 rounded-full inline-flex items-center text-[12.5px] border transition-colors ${
-                  isActive
-                    ? 'border-white/20 bg-white/10 text-white'
-                    : 'border-white/[0.08] bg-[#0A0A0C] text-fg-2 hover:text-white'
-                }`
-              }
-            >
-              Repositories
-            </NavLink>
-            <NavLink
-              to="/app/reviews"
-              className={({ isActive }) =>
-                `h-8 px-3 rounded-full inline-flex items-center text-[12.5px] border transition-colors ${
-                  isActive
-                    ? 'border-white/20 bg-white/10 text-white'
-                    : 'border-white/[0.08] bg-[#0A0A0C] text-fg-2 hover:text-white'
-                }`
-              }
-            >
-              Reviews
-            </NavLink>
-            <NavLink
-              to="/app/security"
-              className={({ isActive }) =>
-                `h-8 px-3 rounded-full inline-flex items-center text-[12.5px] border transition-colors ${
-                  isActive
-                    ? 'border-white/20 bg-white/10 text-white'
-                    : 'border-white/[0.08] bg-[#0A0A0C] text-fg-2 hover:text-white'
-                }`
-              }
-            >
-              Security
-            </NavLink>
-          </nav>
         </div>
 
+        {/* Center: Prominent Pill Search Bar + Quick Scan Icon */}
+        <div className="hidden md:flex flex-1 items-center justify-center gap-2.5 max-w-[600px] mx-2">
+          <form
+            onSubmit={handleGlobalSearch}
+            className="flex-1 flex items-center h-10 rounded-full border border-white/[0.12] bg-[#0A0A0D] focus-within:border-accent/65 transition-colors overflow-hidden"
+          >
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Search repositories, issues, or CWEs…"
+              aria-label="Search repositories, issues, or CWEs"
+              className="flex-1 min-w-0 bg-transparent pl-4 pr-2 text-[13.5px] text-fg placeholder:text-fg-3 focus:outline-none"
+            />
+            {searchText && (
+              <button
+                type="button"
+                onClick={() => setSearchText('')}
+                className="grid place-items-center size-7 mr-1 rounded-full text-fg-3 hover:text-fg hover:bg-white/[0.08] transition-colors"
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden xl:inline-flex items-center mr-2 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[10.5px] font-mono text-fg-3 hover:text-fg-2 transition-colors"
+              title="Open command palette"
+            >
+              ⌘K
+            </button>
+            <button
+              type="submit"
+              aria-label="Search"
+              className="h-full px-4 bg-white/[0.07] hover:bg-white/[0.13] border-l border-white/[0.08] text-fg-2 hover:text-white transition-colors"
+            >
+              <Search size={17} strokeWidth={1.7} />
+            </button>
+          </form>
+
+          <Link
+            to="/app/quick-scan"
+            title="Quick snippet scan"
+            aria-label="Quick snippet scan"
+            className="grid place-items-center size-10 shrink-0 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.08] text-fg-2 hover:text-accent transition-colors"
+          >
+            <Code2 size={17} strokeWidth={1.7} />
+          </Link>
+        </div>
+
+        {/* Right: Mobile search, + Create pill, AI status dot, circular User ID avatar */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="hidden md:inline-flex items-center gap-2 h-8 px-3 rounded-full border border-white/10 bg-[#0A0A0C] hover:border-white/20 text-[12px] text-fg-3 hover:text-fg-2 transition-colors"
-            aria-label="Open command palette"
+            className="md:hidden grid place-items-center size-9 rounded-full hover:bg-white/[0.08] text-fg-2 hover:text-fg transition-colors"
+            aria-label="Search and commands"
           >
-            <Search size={13} />
-            <span>Search…</span>
-            <kbd className="ml-1 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[10.5px] font-mono text-fg-2">
-              ⌘K
-            </kbd>
+            <Search size={18} strokeWidth={1.7} />
           </button>
 
-          <div className="hidden sm:block">
-            <HealthPill />
-          </div>
-
-          <Link
-            to="/app/analyze"
-            className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white text-[#020202] text-[12.5px] font-medium hover:bg-[#e9e9ec] transition-colors"
-          >
-            New analysis <ArrowUpRight size={14} strokeWidth={1.75} />
-          </Link>
-
-          <div className="flex items-center gap-2 h-8 pl-1.5 pr-2.5 rounded-full border border-white/10 bg-[#0A0A0C]">
-            <span className="size-6 rounded-full bg-accent/15 border border-accent/40 text-accent text-[11px] font-medium grid place-items-center">
-              {initials}
-            </span>
-            <span className="hidden sm:inline text-[12.5px] text-fg-2 max-w-[120px] truncate">
-              {user?.name || user?.email}
-            </span>
+          {/* + Create pill menu */}
+          <div ref={createRef} className="relative">
             <button
               type="button"
-              onClick={onLogout}
-              className="text-fg-3 hover:text-fg transition-colors ml-0.5"
-              title="Sign out"
-              aria-label="Sign out"
+              onClick={() => {
+                setDemoError('')
+                setCreateOpen((v) => !v)
+                setStatusOpen(false)
+                setProfileOpen(false)
+              }}
+              aria-expanded={createOpen}
+              aria-haspopup="menu"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white/[0.09] hover:bg-white/[0.15] border border-white/[0.1] text-[13px] font-medium text-white transition-colors"
             >
-              <LogOut size={14} strokeWidth={1.5} />
+              <Plus size={16} strokeWidth={2} />
+              <span className="hidden sm:inline">Create</span>
             </button>
+
+            {createOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-60 rounded-2xl border border-white/[0.12] bg-[#121216]/98 backdrop-blur-xl p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] anim-menu z-50"
+              >
+                <Link
+                  to="/app/analyze"
+                  role="menuitem"
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] text-fg hover:bg-white/[0.07] transition-colors"
+                >
+                  <FolderGit2 size={16} className="text-accent shrink-0" />
+                  <span>
+                    <span className="block font-medium">New repo analysis</span>
+                    <span className="block text-[11.5px] text-fg-3">Scan any GitHub URL</span>
+                  </span>
+                </Link>
+                <Link
+                  to="/app/quick-scan"
+                  role="menuitem"
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] text-fg hover:bg-white/[0.07] transition-colors"
+                >
+                  <Code2 size={16} className="text-accent shrink-0" />
+                  <span>
+                    <span className="block font-medium">Quick snippet scan</span>
+                    <span className="block text-[11.5px] text-fg-3">Check pasted code instantly</span>
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleStartDemo}
+                  disabled={demoBusy}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] text-left text-fg hover:bg-white/[0.07] transition-colors disabled:opacity-60"
+                >
+                  {demoBusy ? (
+                    <Spinner size={16} />
+                  ) : (
+                    <FlaskConical size={16} className="text-sev-medium shrink-0" />
+                  )}
+                  <span>
+                    <span className="block font-medium">{demoBusy ? 'Starting demo…' : 'Run demo analysis'}</span>
+                    <span className="block text-[11.5px] text-fg-3">Sample vulnerable repo</span>
+                  </span>
+                </button>
+                {demoError && (
+                  <p className="px-3 py-1.5 text-[11.5px] text-[#ff9c9f]">{demoError}</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* System / AI Status Icon */}
+          <div ref={statusRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setStatusOpen((v) => !v)
+                setCreateOpen(false)
+                setProfileOpen(false)
+              }}
+              aria-label="System and AI status"
+              aria-expanded={statusOpen}
+              className="relative grid place-items-center size-9 rounded-full hover:bg-white/[0.08] text-fg-2 hover:text-white transition-colors"
+            >
+              <Activity size={18} strokeWidth={1.7} />
+              <span
+                aria-hidden="true"
+                className={`absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-[#020202] ${
+                  healthError ? 'bg-bad' : aiReady ? 'bg-accent' : 'bg-fg-3'
+                }`}
+              />
+            </button>
+
+            {statusOpen && (
+              <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-white/[0.12] bg-[#121216]/98 backdrop-blur-xl p-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] anim-menu z-50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-medium text-fg">Engine status</span>
+                  <span
+                    className={`size-2 rounded-full ${
+                      healthError ? 'bg-bad' : aiReady ? 'bg-ok' : 'bg-fg-3'
+                    }`}
+                  />
+                </div>
+                {healthError ? (
+                  <p className="text-[12px] text-[#ff9c9f]">Backend API unreachable.</p>
+                ) : (
+                  <dl className="space-y-2 text-[12px]">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-fg-3">Mode</dt>
+                      <dd className={aiReady ? 'text-accent font-medium' : 'text-fg-2'}>
+                        {aiReady ? 'AI + static' : 'Static-only'}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-fg-3">Model</dt>
+                      <dd className="font-mono text-fg-2">{health?.model || '—'}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-fg-3">Database</dt>
+                      <dd className="text-fg-2 capitalize">{health?.database || '—'}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-fg-3">Semgrep</dt>
+                      <dd className="text-fg-2">{health?.semgrep_available ? 'Ready' : 'Unavailable'}</dd>
+                    </div>
+                  </dl>
+                )}
+                <Link
+                  to="/app/settings"
+                  className="btn btn-secondary btn-sm w-full rounded-full"
+                >
+                  Configure keys
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {/* Circular User ID Avatar Popover */}
+          <div ref={profileRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setProfileOpen((v) => !v)
+                setCreateOpen(false)
+                setStatusOpen(false)
+              }}
+              aria-label="Account menu"
+              aria-expanded={profileOpen}
+              className="grid place-items-center size-9 rounded-full bg-accent/20 border border-accent/45 text-accent text-[13px] font-semibold hover:bg-accent/30 transition-colors"
+            >
+              {initials}
+            </button>
+
+            {profileOpen && (
+              <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-white/[0.12] bg-[#121216]/98 backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.75)] anim-menu z-50 overflow-hidden">
+                <div className="p-3.5 flex items-center gap-3 border-b border-white/[0.08]">
+                  <span className="grid place-items-center size-10 shrink-0 rounded-full bg-accent/20 border border-accent/45 text-accent text-[14px] font-semibold">
+                    {initials}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-medium text-fg truncate">
+                      {user?.name || 'Developer'}
+                    </div>
+                    <div className="text-[12px] text-fg-3 truncate">{user?.email || ''}</div>
+                  </div>
+                </div>
+
+                <div className="px-3.5 py-2.5 space-y-1.5 border-b border-white/[0.08] text-[12px]">
+                  <div className="flex items-center justify-between text-fg-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <KeyRound size={12} className="text-fg-3" /> GitHub PAT
+                    </span>
+                    <span className={user?.has_github_token ? 'text-ok inline-flex items-center gap-1' : 'text-fg-3'}>
+                      {user?.has_github_token && <CheckCircle2 size={11} />}
+                      {user?.has_github_token ? 'Connected' : 'Not set'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-fg-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Bot size={12} className="text-fg-3" /> Gemini key
+                    </span>
+                    <span className={user?.has_gemini_key || health?.ai_enabled ? 'text-ok inline-flex items-center gap-1' : 'text-fg-3'}>
+                      {(user?.has_gemini_key || health?.ai_enabled) && <CheckCircle2 size={11} />}
+                      {user?.has_gemini_key ? 'Personal' : health?.ai_enabled ? 'Server' : 'Not set'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-1.5 space-y-0.5">
+                  <Link
+                    to="/app/settings"
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] text-fg-2 hover:text-fg hover:bg-white/[0.07] transition-colors"
+                  >
+                    <SettingsIcon size={15} /> Settings
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] text-fg-2 hover:text-[#ff9c9f] hover:bg-bad/10 transition-colors"
+                  >
+                    <LogOut size={15} /> Sign out
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </header>
 
       <div className="flex-1 flex">
-        {/* Left Compact Icon Rail (Desktop) */}
-        <aside className="hidden lg:flex lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] flex-col justify-between w-[68px] shrink-0 py-4 items-center z-20">
-          <div className="flex flex-col items-center gap-2 p-1.5 rounded-2xl border border-white/[0.08] bg-[#0A0A0C]/90 backdrop-blur-xl">
+        {/* Desktop Collapsible Sidebar Rail */}
+        <aside
+          className={`hidden lg:flex lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] flex-col justify-between shrink-0 py-3 transition-[width] duration-200 z-20 ${
+            railExpanded ? 'w-[216px] px-3' : 'w-[72px] items-center px-2'
+          }`}
+        >
+          <nav className="flex flex-col gap-1 w-full">
             {RAIL_ITEMS.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={end}
+                title={railExpanded ? undefined : label}
                 aria-label={label}
                 className={({ isActive }) =>
-                  `group relative grid place-items-center size-10 rounded-xl macos-dock-item ${
+                  `group relative flex items-center rounded-xl transition-colors duration-150 ${
+                    railExpanded
+                      ? 'h-10 px-3 gap-3 text-[13px]'
+                      : 'flex-col justify-center py-2.5 gap-1 text-[10px]'
+                  } ${
                     isActive
-                      ? 'bg-accent text-[#020202]'
-                      : 'text-fg-3 hover:text-fg hover:bg-white/[0.07]'
+                      ? 'bg-white/[0.11] text-white font-medium'
+                      : 'text-fg-3 hover:text-white hover:bg-white/[0.06]'
                   }`
                 }
               >
                 {({ isActive }) => (
                   <>
-                    {isActive && (
-                      <span
-                        className="absolute -left-2.5 top-2 bottom-2 w-[3px] rounded-full bg-accent"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <Icon size={17} strokeWidth={1.6} />
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none opacity-0 group-hover:opacity-100 translate-x-[-4px] group-hover:translate-x-0 transition-[opacity,transform] duration-200 absolute left-12 z-40 whitespace-nowrap rounded-lg border border-white/12 bg-[#101012]/95 backdrop-blur-xl px-2.5 py-1 text-[12px] font-medium text-white shadow-lg"
-                    >
-                      {label}
+                    <Icon
+                      size={railExpanded ? 17 : 19}
+                      strokeWidth={isActive ? 1.9 : 1.5}
+                      className={isActive ? 'text-accent shrink-0' : 'shrink-0'}
+                    />
+                    <span className={railExpanded ? 'truncate' : 'truncate max-w-[60px] leading-none'}>
+                      {railExpanded ? label : label.split(' ')[0]}
                     </span>
                   </>
                 )}
               </NavLink>
             ))}
-          </div>
+          </nav>
 
-          <div className="flex flex-col items-center gap-2 p-1.5 rounded-2xl border border-white/[0.08] bg-[#0A0A0C]/90 backdrop-blur-xl">
+          <div className="pt-2 border-t border-white/[0.07] w-full">
             <NavLink
               to="/app/settings"
+              title={railExpanded ? undefined : 'Settings'}
               aria-label="Settings"
               className={({ isActive }) =>
-                `group relative grid place-items-center size-10 rounded-xl macos-dock-item ${
-                  isActive ? 'bg-accent text-[#020202]' : 'text-fg-3 hover:text-fg hover:bg-white/[0.07]'
+                `flex items-center rounded-xl transition-colors duration-150 ${
+                  railExpanded
+                    ? 'h-10 px-3 gap-3 text-[13px]'
+                    : 'flex-col justify-center py-2.5 gap-1 text-[10px]'
+                } ${
+                  isActive
+                    ? 'bg-white/[0.11] text-white font-medium'
+                    : 'text-fg-3 hover:text-white hover:bg-white/[0.06]'
                 }`
               }
             >
-              <SettingsIcon size={17} strokeWidth={1.6} />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none opacity-0 group-hover:opacity-100 translate-x-[-4px] group-hover:translate-x-0 transition-[opacity,transform] duration-200 absolute left-12 z-40 whitespace-nowrap rounded-lg border border-white/12 bg-[#101012]/95 backdrop-blur-xl px-2.5 py-1 text-[12px] font-medium text-white shadow-lg"
-              >
-                Settings
-              </span>
+              {({ isActive }) => (
+                <>
+                  <SettingsIcon
+                    size={railExpanded ? 17 : 19}
+                    strokeWidth={isActive ? 1.9 : 1.5}
+                    className={isActive ? 'text-accent shrink-0' : 'shrink-0'}
+                  />
+                  <span className={railExpanded ? 'truncate' : 'leading-none'}>Settings</span>
+                </>
+              )}
             </NavLink>
           </div>
         </aside>
 
         {/* Main Workspace Content */}
         <main className="flex-1 min-w-0">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:pr-8 py-6">
+          <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-7 py-5">
             <Outlet />
           </div>
         </main>
