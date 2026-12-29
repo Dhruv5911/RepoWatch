@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { FileCode2, Search, ShieldCheck } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import Select from '../components/Select'
+import FilterChips from '../components/FilterChips'
 import SeverityBadge from '../components/SeverityBadge'
 import { CategoryTag, SourceBadge, VerificationBadge } from '../components/Badges'
 import { IssueDetail } from '../components/IssueCard'
@@ -15,12 +16,20 @@ import { errorMessage } from '../api/client'
 import { CATEGORIES, SEVERITIES, VERIFICATION, VERIFICATION_LABELS, capitalize } from '../lib/format'
 
 export default function CodeReviews() {
+  const [searchParams] = useSearchParams()
   const [severity, setSeverity] = useState('')
   const [category, setCategory] = useState('')
   const [language, setLanguage] = useState('')
   const [repositoryId, setRepositoryId] = useState('')
   const [verificationStatus, setVerificationStatus] = useState('')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() => searchParams.get('q') || '')
+
+  useEffect(() => {
+    const qParam = searchParams.get('q')
+    if (qParam !== null) {
+      setQuery(qParam)
+    }
+  }, [searchParams])
   const [knownLanguages, setKnownLanguages] = useState([])
   const [selectedIds, setSelectedIds] = useState([])
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -110,11 +119,41 @@ export default function CodeReviews() {
 
   const hasFilters = Boolean(severity || category || language || repositoryId || verificationStatus || query)
 
+  const activeChip = verificationStatus === 'unverified' && !severity
+    ? 'unverified'
+    : severity || 'all'
+
+  const handleChipChange = (chipId) => {
+    if (chipId === 'all') {
+      setSeverity('')
+      setVerificationStatus('')
+    } else if (chipId === 'unverified') {
+      setSeverity('')
+      setVerificationStatus('unverified')
+    } else {
+      setVerificationStatus('')
+      setSeverity(chipId)
+    }
+  }
+
   return (
     <div className="anim-rise space-y-4">
       <PageHeader
         title="Code reviews"
         description="Cross-repository issue explorer. Click any finding to inspect the diff, explanation, and verify status."
+      />
+
+      <FilterChips
+        active={activeChip}
+        onChange={handleChipChange}
+        chips={[
+          { id: 'all', label: 'All findings' },
+          { id: 'critical', label: 'Critical' },
+          { id: 'high', label: 'High' },
+          { id: 'medium', label: 'Medium' },
+          { id: 'low', label: 'Low' },
+          { id: 'unverified', label: 'Unverified' },
+        ]}
       />
 
       {/* Filter bar */}

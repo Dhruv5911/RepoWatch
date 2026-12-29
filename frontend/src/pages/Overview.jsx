@@ -13,16 +13,17 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Activity, AlertOctagon, ArrowUpRight, Bot, Bug, FileText, FlaskConical, FolderGit2, Gauge, Plus, ShieldAlert } from 'lucide-react'
+import { Activity, AlertOctagon, ArrowUpRight, Bot, Bug, FileText, FlaskConical, FolderGit2, Gauge, GitBranch, LayoutGrid, List, Plus, ShieldAlert } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import StatCard from '../components/StatCard'
+import { ModeBadge, StatusBadge } from '../components/Badges'
 import EmptyState, { ErrorState, InlineError } from '../components/EmptyState'
 import { PageLoader } from '../components/Spinner'
 import { ChartCard, ChartEmpty, axisProps, gridProps, tooltipStyle } from '../components/charts'
 import { useAsync } from '../hooks/useAsync'
 import { createDemoAnalysis, getDashboardStats } from '../api'
 import { errorMessage } from '../api/client'
-import { SEVERITIES, SEVERITY_COLORS, CHART_COLORS, capitalize, formatScore, langColor, scoreTone } from '../lib/format'
+import { SEVERITIES, SEVERITY_COLORS, CHART_COLORS, capitalize, formatScore, langColor, scoreTone, timeAgo } from '../lib/format'
 import AnalysesTable from '../components/AnalysesTable'
 
 export function DemoButton({ className = 'btn-secondary', label = 'Run demo analysis' }) {
@@ -66,6 +67,7 @@ const PIPELINE_AGENTS = [
 export default function Overview() {
   const { data, error, loading, reload } = useAsync(getDashboardStats, [])
   const [activeAgent, setActiveAgent] = useState('security')
+  const [recentView, setRecentView] = useState('cards')
 
   if (loading && !data) return <PageLoader label="Loading overview…" />
 
@@ -253,14 +255,92 @@ export default function Overview() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <div className="card xl:col-span-2">
-          <div className="flex items-center justify-between px-5 h-12 border-b border-line">
+        <div className="card xl:col-span-2 overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-5 h-12 border-b border-line">
             <h3 className="text-[14px] font-medium">Recent analyses</h3>
-            <Link to="/app/repositories" className="text-[12.5px] text-fg-2 hover:text-fg">
-              All repositories
-            </Link>
+            <div className="flex items-center gap-3">
+              <div className="inline-flex rounded-full border border-white/10 bg-[#0A0A0D] p-0.5" role="group" aria-label="Recent analyses view">
+                <button
+                  type="button"
+                  onClick={() => setRecentView('cards')}
+                  aria-pressed={recentView === 'cards'}
+                  title="Card view"
+                  className={`grid place-items-center size-6 rounded-full transition-colors ${
+                    recentView === 'cards' ? 'bg-white/[0.15] text-white' : 'text-fg-3 hover:text-fg-2'
+                  }`}
+                >
+                  <LayoutGrid size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecentView('table')}
+                  aria-pressed={recentView === 'table'}
+                  title="Table view"
+                  className={`grid place-items-center size-6 rounded-full transition-colors ${
+                    recentView === 'table' ? 'bg-white/[0.15] text-white' : 'text-fg-3 hover:text-fg-2'
+                  }`}
+                >
+                  <List size={12} />
+                </button>
+              </div>
+              <Link to="/app/repositories" className="text-[12.5px] text-fg-2 hover:text-fg">
+                All repositories
+              </Link>
+            </div>
           </div>
-          <AnalysesTable analyses={s.recent_analyses || []} />
+
+          {recentView === 'table' ? (
+            <AnalysesTable analyses={s.recent_analyses || []} />
+          ) : (
+            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {(s.recent_analyses || []).slice(0, 6).map((a) => {
+                const leaf = (a.repository_name || 'RW').split('/').pop() || 'RW'
+                const init = leaf.replace(/[^A-Za-z0-9]+/g, ' ').trim().slice(0, 2).toUpperCase() || 'RW'
+                return (
+                  <Link
+                    key={a.id}
+                    to={`/app/analyses/${a.id}`}
+                    className="group rounded-xl border border-white/[0.08] bg-[#0B0B0E] hover:border-white/[0.18] hover:bg-[#111116] p-3.5 flex flex-col gap-3 transition-[border-color,background-color] duration-150"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <StatusBadge status={a.status} />
+                        <ModeBadge mode={a.mode} />
+                      </div>
+                      <span className={`font-mono text-[15px] font-semibold tabular-nums ${scoreTone(a.quality_score)}`}>
+                        {formatScore(a.quality_score)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="size-8 rounded-full shrink-0 grid place-items-center bg-accent/15 border border-accent/35 text-accent text-[11px] font-semibold">
+                        {init}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13.5px] font-medium text-fg truncate group-hover:text-white">
+                          {a.repository_name}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11.5px] text-fg-3 mt-0.5">
+                          <span className="inline-flex items-center gap-1 font-mono truncate">
+                            <GitBranch size={10} /> {a.branch || 'main'}
+                          </span>
+                          <span>·</span>
+                          <span className="tabular-nums whitespace-nowrap">
+                            {a.status === 'completed' ? `${a.total_issues} issues` : `${a.progress ?? 0}%`}
+                          </span>
+                          <span>·</span>
+                          <span className="whitespace-nowrap">{timeAgo(a.created_at)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </Link>
+                )
+              })}
+              {!(s.recent_analyses || []).length && (
+                <div className="sm:col-span-2 py-8 text-center text-[13px] text-fg-3">No analyses yet.</div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Animated LangGraph Pipeline & Quick-Ask Card */}
