@@ -589,7 +589,18 @@ export default function Landing() {
             <a href="#platform" className="hover:text-white transition-colors duration-150">Platform</a>
             <Link to="/login" className="hover:text-white transition-colors duration-150">Sign in</Link>
           </nav>
-          <span className="text-[13px] text-white/40">Read-only on your repositories</span>
+          <span className="text-[13px] text-white/45">
+            © 2026{' '}
+            <a
+              href="https://github.com/Dhruv5911"
+              target="_blank"
+              rel="noreferrer"
+              className="text-white/65 hover:text-white transition-colors duration-150"
+            >
+              Dhruv Saldi (@Dhruv5911)
+            </a>{' '}
+            · All rights reserved
+          </span>
         </div>
       </footer>
     </div>

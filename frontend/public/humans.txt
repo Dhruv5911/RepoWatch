@@ -1,0 +1,7 @@
+/* AUTHOR & OWNERSHIP */
+Project: RepoWatch
+Author: Dhruv Saldi
+GitHub: https://github.com/Dhruv5911
+Repository: https://github.com/Dhruv5911/RepoWatch
+Canonical Live URL: https://repowatch-alpha.vercel.app
+License: All Rights Reserved — Copyright (c) 2026 Dhruv Saldi

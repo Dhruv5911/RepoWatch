@@ -56,3 +56,9 @@ docker compose up --build
 ## API Documentation
 
 See [docs/API.md](docs/API.md) for the complete REST API specification, enumerations, and request/response schemas.
+
+## Author & License
+
+- **Author:** Dhruv Saldi ([@Dhruv5911](https://github.com/Dhruv5911))
+- **Canonical live deployment:** https://repowatch-alpha.vercel.app
+- **License:** Copyright © 2026 Dhruv Saldi — **All Rights Reserved** (see [LICENSE](LICENSE)). Viewing is allowed for portfolio/evaluation purposes; copying, redistributing, or redeploying without written permission is prohibited.

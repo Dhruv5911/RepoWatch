@@ -30,3 +30,13 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local tooling, deployment metadata & keys
+.agents/
+.vercel/
+*.pem
+*.key
+*.crt
+*.log
+*.local
+secrets/

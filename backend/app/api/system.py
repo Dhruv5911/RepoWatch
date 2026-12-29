@@ -25,4 +25,6 @@ def health():
         "semgrep_available": semgrep_available(),
         "langgraph_available": lg,
         "database": db_kind,
+        "author": "Dhruv Saldi (@Dhruv5911)",
+        "canonical_url": "https://repowatch-alpha.vercel.app",
     }
