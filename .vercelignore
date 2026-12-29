@@ -1,0 +1,14 @@
+.git
+.agents
+frontend/node_modules
+frontend/dist
+backend/.venv
+backend/.env
+backend/repowatch.db
+backend/repowatch.db-wal
+backend/repowatch.db-shm
+backend/repowatch.db-journal
+backend/tests
+**/__pycache__
+*.pyc
+docker-compose.yml

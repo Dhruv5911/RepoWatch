@@ -1,5 +1,6 @@
 """Analysis creation, demo analysis, snippet scanner, polling, issues/tests sub-resources, and deletion."""
 from collections import defaultdict
+import os
 import time
 from typing import Literal
 
@@ -109,6 +110,13 @@ def create_analysis(
     db.add(analysis)
     db.commit()
     db.refresh(analysis)
+    if os.getenv("VERCEL"):
+        analysis_id = analysis.id
+        repo_name = repo.repository_name
+        db.expire_all()
+        run_analysis_job(analysis_id)
+        analysis = db.get(Analysis, analysis_id)
+        return serialize_analysis_detail(analysis, repo_name)
     background_tasks.add_task(run_analysis_job, analysis.id)
     return serialize_analysis_detail(analysis, repo.repository_name)
 
@@ -156,6 +164,13 @@ def create_demo_analysis(
     db.add(analysis)
     db.commit()
     db.refresh(analysis)
+    if os.getenv("VERCEL"):
+        analysis_id = analysis.id
+        repo_name = repo.repository_name
+        db.expire_all()
+        run_analysis_job(analysis_id)
+        analysis = db.get(Analysis, analysis_id)
+        return serialize_analysis_detail(analysis, repo_name)
     background_tasks.add_task(run_analysis_job, analysis.id)
     return serialize_analysis_detail(analysis, repo.repository_name)
 

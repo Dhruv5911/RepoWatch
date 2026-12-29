@@ -4,6 +4,7 @@ Secrets (Gemini key, JWT secret, encryption key) are never hard-coded; they are
 read from the environment only and never sent to the frontend.
 """
 from functools import lru_cache
+import os
 
 from cryptography.fernet import Fernet
 from pydantic import Field, model_validator
@@ -64,6 +65,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_security_settings(self) -> "Settings":
+        if self.database_url == "sqlite:///./repowatch.db":
+            pg = (os.getenv("POSTGRES_URL") or os.getenv("POSTGRES_PRISMA_URL") or "").strip()
+            if pg:
+                self.database_url = pg
+            elif os.getenv("VERCEL"):
+                self.database_url = "sqlite:////tmp/repowatch.db"
+        if self.database_url.startswith("postgres://"):
+            self.database_url = "postgresql+psycopg://" + self.database_url[len("postgres://"):]
+        elif self.database_url.startswith("postgresql://"):
+            self.database_url = "postgresql+psycopg://" + self.database_url[len("postgresql://"):]
         if self.environment.lower() not in ("development", "dev", "test"):
             if len(self.secret_key) < 32 or self.secret_key in _KNOWN_DEFAULT_SECRETS:
                 raise ValueError(
