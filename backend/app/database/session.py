@@ -54,6 +54,9 @@ def init_db() -> None:
         if "gemini_key_encrypted" not in user_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN gemini_key_encrypted TEXT"))
+        if "email_verified" not in user_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT FALSE"))
     if "analysis" in tables:
         analysis_cols = {c["name"] for c in inspector.get_columns("analysis")}
         if "total_lines" not in analysis_cols:

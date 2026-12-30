@@ -54,6 +54,11 @@ export function AuthProvider({ children }) {
     [handleAuth],
   )
 
+  const verifyRegisterOtp = useCallback(
+    async (payload) => handleAuth(await api.verifyRegisterOtp(payload)),
+    [handleAuth],
+  )
+
   const logout = useCallback(async () => {
     try {
       await api.logout()
@@ -72,8 +77,19 @@ export function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, token, loading, isAuthenticated: Boolean(token), login, register, logout, refreshUser, setUser }),
-    [user, token, loading, login, register, logout, refreshUser],
+    () => ({
+      user,
+      token,
+      loading,
+      isAuthenticated: Boolean(token),
+      login,
+      register,
+      verifyRegisterOtp,
+      logout,
+      refreshUser,
+      setUser,
+    }),
+    [user, token, loading, login, register, verifyRegisterOtp, logout, refreshUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

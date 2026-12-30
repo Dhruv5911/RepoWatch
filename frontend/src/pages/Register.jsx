@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeft, Mail, RefreshCw, ShieldCheck } from 'lucide-react'
 import AuthShell from '../layouts/AuthShell'
 import { useAuth } from '../context/AuthContext'
+import { requestRegisterOtp } from '../api'
 import { errorMessage } from '../api/client'
 import { InlineError } from '../components/EmptyState'
 
@@ -21,15 +23,46 @@ function Field({ id, label, error, hint, ...props }) {
   )
 }
 
+function formatCountdown(seconds) {
+  const s = Math.max(0, seconds)
+  const mins = Math.floor(s / 60)
+  const rem = s % 60
+  return `${mins}:${String(rem).padStart(2, '0')}`
+}
+
 export default function Register() {
-  const { register } = useAuth()
+  const { verifyRegisterOtp } = useAuth()
   const navigate = useNavigate()
+
+  const [step, setStep] = useState('details') // 'details' | 'verify'
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [resending, setResending] = useState(false)
+
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', ''])
+  const [otpMeta, setOtpMeta] = useState(null) // { otp_token, email, delivery_mode, dev_otp, message }
+  const [expiresLeft, setExpiresLeft] = useState(0)
+  const [resendLeft, setResendLeft] = useState(0)
+  const inputRefs = useRef([])
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+
+  useEffect(() => {
+    if (step !== 'verify') return
+    const timer = setInterval(() => {
+      setExpiresLeft((v) => (v > 0 ? v - 1 : 0))
+      setResendLeft((v) => (v > 0 ? v - 1 : 0))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [step])
+
+  useEffect(() => {
+    if (step === 'verify') {
+      inputRefs.current[0]?.focus()
+    }
+  }, [step])
 
   const validate = () => {
     const e = {}
@@ -41,25 +74,133 @@ export default function Register() {
     return Object.keys(e).length === 0
   }
 
-  const onSubmit = async (ev) => {
+  const sendOtp = async () => {
+    const res = await requestRegisterOtp({
+      name: form.name.trim(),
+      email: form.email.trim(),
+      password: form.password,
+    })
+    setOtpMeta(res)
+    setOtpDigits(['', '', '', '', '', ''])
+    setExpiresLeft(res.expires_in ?? 600)
+    setResendLeft(res.resend_in ?? 30)
+    setStep('verify')
+  }
+
+  const onRequestOtp = async (ev) => {
     ev.preventDefault()
     setServerError('')
     if (!validate()) return
     setBusy(true)
     try {
-      await register(form.name.trim(), form.email.trim(), form.password)
-      navigate('/app', { replace: true })
+      await sendOtp()
     } catch (err) {
-      setServerError(errorMessage(err, 'Registration failed'))
+      setServerError(errorMessage(err, 'Could not send verification code'))
     } finally {
       setBusy(false)
     }
   }
 
+  const onResend = async () => {
+    if (resendLeft > 0 || resending) return
+    setServerError('')
+    setResending(true)
+    try {
+      await sendOtp()
+      inputRefs.current[0]?.focus()
+    } catch (err) {
+      setServerError(errorMessage(err, 'Could not resend verification code'))
+    } finally {
+      setResending(false)
+    }
+  }
+
+  const applyPastedCode = (text) => {
+    const clean = text.replace(/\D/g, '').slice(0, 6)
+    if (!clean) return
+    const next = ['', '', '', '', '', '']
+    for (let i = 0; i < clean.length; i += 1) next[i] = clean[i]
+    setOtpDigits(next)
+    const focusIdx = Math.min(clean.length, 5)
+    inputRefs.current[focusIdx]?.focus()
+  }
+
+  const handleDigitChange = (index, value) => {
+    const clean = value.replace(/\D/g, '')
+    if (clean.length > 1) {
+      applyPastedCode(clean)
+      return
+    }
+    setOtpDigits((prev) => {
+      const next = [...prev]
+      next[index] = clean
+      return next
+    })
+    if (clean && index < 5) {
+      inputRefs.current[index + 1]?.focus()
+    }
+  }
+
+  const handleKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      inputRefs.current[index - 1]?.focus()
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault()
+      inputRefs.current[index - 1]?.focus()
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault()
+      inputRefs.current[index + 1]?.focus()
+    }
+  }
+
+  const handlePaste = (e) => {
+    e.preventDefault()
+    applyPastedCode(e.clipboardData.getData('text'))
+  }
+
+  const otpCode = otpDigits.join('')
+
+  const onVerifyOtp = async (ev) => {
+    ev.preventDefault()
+    setServerError('')
+    if (otpCode.length !== 6) {
+      setServerError('Enter all 6 digits of your verification code.')
+      return
+    }
+    if (!otpMeta?.otp_token) {
+      setServerError('Verification session missing. Request a new code.')
+      return
+    }
+    setBusy(true)
+    try {
+      await verifyRegisterOtp({
+        name: form.name.trim(),
+        email: otpMeta.email || form.email.trim(),
+        password: form.password,
+        otp: otpCode,
+        otp_token: otpMeta.otp_token,
+      })
+      navigate('/app', { replace: true })
+    } catch (err) {
+      setServerError(errorMessage(err, 'Verification failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const backToDetails = () => {
+    setServerError('')
+    setStep('details')
+  }
+
   return (
     <AuthShell
-      title="Create your account"
-      subtitle="Analyse a public GitHub repository in under a minute."
+      title={step === 'details' ? 'Create your account' : 'Verify your email'}
+      subtitle={
+        step === 'details'
+          ? 'Analyse a public GitHub repository in under a minute.'
+          : `Enter the 6-digit code for ${otpMeta?.email || form.email.trim()}`
+      }
       footer={
         <>
           Already have an account?{' '}
@@ -69,42 +210,146 @@ export default function Register() {
         </>
       }
     >
-      <form onSubmit={onSubmit} noValidate className="space-y-4">
-        <InlineError message={serverError} />
-        <Field id="name" label="Name" autoComplete="name" value={form.name} onChange={set('name')} error={errors.name} />
-        <Field
-          id="email"
-          label="Email"
-          type="email"
-          autoComplete="email"
-          value={form.email}
-          onChange={set('email')}
-          error={errors.email}
-          placeholder="you@example.com"
-        />
-        <Field
-          id="password"
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          value={form.password}
-          onChange={set('password')}
-          error={errors.password}
-          hint="At least 8 characters"
-        />
-        <Field
-          id="confirm"
-          label="Confirm password"
-          type="password"
-          autoComplete="new-password"
-          value={form.confirm}
-          onChange={set('confirm')}
-          error={errors.confirm}
-        />
-        <button type="submit" className="btn btn-primary w-full" disabled={busy}>
-          {busy ? 'Creating account…' : 'Create account'}
-        </button>
-      </form>
+      {step === 'details' ? (
+        <form onSubmit={onRequestOtp} noValidate className="space-y-4">
+          <InlineError message={serverError} />
+          <Field
+            id="name"
+            label="Name"
+            autoComplete="name"
+            value={form.name}
+            onChange={set('name')}
+            error={errors.name}
+          />
+          <Field
+            id="email"
+            label="Email"
+            type="email"
+            autoComplete="email"
+            value={form.email}
+            onChange={set('email')}
+            error={errors.email}
+            placeholder="you@example.com"
+          />
+          <Field
+            id="password"
+            label="Password"
+            type="password"
+            autoComplete="new-password"
+            value={form.password}
+            onChange={set('password')}
+            error={errors.password}
+            hint="At least 8 characters"
+          />
+          <Field
+            id="confirm"
+            label="Confirm password"
+            type="password"
+            autoComplete="new-password"
+            value={form.confirm}
+            onChange={set('confirm')}
+            error={errors.confirm}
+          />
+          <div className="flex items-start gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-[12px] text-fg-2">
+            <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[#F5BB6C]" />
+            <span>We&apos;ll send a 6-digit OTP verification code to confirm your email before creating your account.</span>
+          </div>
+          <button type="submit" className="btn btn-primary w-full" disabled={busy}>
+            {busy ? 'Sending code…' : 'Send verification code'}
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={onVerifyOtp} noValidate className="space-y-4">
+          <InlineError message={serverError} />
+
+          <button
+            type="button"
+            onClick={backToDetails}
+            className="inline-flex items-center gap-1.5 text-[12.5px] text-fg-2 hover:text-fg transition-colors"
+          >
+            <ArrowLeft size={14} />
+            Change email or details
+          </button>
+
+          {otpMeta?.delivery_mode === 'preview' && otpMeta?.dev_otp ? (
+            <div className="rounded-xl border border-[#F5BB6C]/35 bg-[#F5BB6C]/[0.08] p-3.5 text-[12.5px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-[#F5BB6C]">Preview OTP Mode</span>
+                <button
+                  type="button"
+                  onClick={() => applyPastedCode(otpMeta.dev_otp)}
+                  className="rounded-lg border border-[#F5BB6C]/40 bg-[#F5BB6C]/15 px-2.5 py-1 text-[11.5px] font-medium text-[#F5BB6C] hover:bg-[#F5BB6C]/25 transition-colors"
+                >
+                  Fill code
+                </button>
+              </div>
+              <div className="mt-2 font-mono text-[22px] font-semibold tracking-[0.28em] text-[#F5BB6C]">
+                {otpMeta.dev_otp}
+              </div>
+              <p className="mt-1.5 text-[11.5px] leading-relaxed text-fg-2">
+                Email delivery (Resend or SMTP) isn&apos;t configured on the server yet, so your code is shown here for testing.
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-[12.5px] text-fg-2">
+              <Mail size={15} className="mt-0.5 shrink-0 text-[#F5BB6C]" />
+              <span>Check your inbox (and spam folder) for your 6-digit verification code.</span>
+            </div>
+          )}
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="label !mb-0" htmlFor="otp-0">
+                Verification code
+              </label>
+              <span className={`font-mono text-[12px] ${expiresLeft === 0 ? 'text-[#ff9c9f]' : 'text-fg-3'}`}>
+                {expiresLeft > 0 ? `Expires in ${formatCountdown(expiresLeft)}` : 'Code expired'}
+              </span>
+            </div>
+            <div className="grid grid-cols-6 gap-2" onPaste={handlePaste}>
+              {otpDigits.map((digit, i) => (
+                <input
+                  key={i}
+                  id={`otp-${i}`}
+                  ref={(el) => {
+                    inputRefs.current[i] = el
+                  }}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete={i === 0 ? 'one-time-code' : 'off'}
+                  maxLength={6}
+                  aria-label={`Digit ${i + 1}`}
+                  value={digit}
+                  onChange={(e) => handleDigitChange(i, e.target.value)}
+                  onKeyDown={(e) => handleKeyDown(i, e)}
+                  className="h-12 w-full rounded-xl border border-white/[0.12] bg-[#0A0A0C] text-center font-mono text-[20px] font-semibold text-fg outline-none transition-colors focus:border-[#F5BB6C] focus:ring-2 focus:ring-[#F5BB6C]/25"
+                />
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary w-full"
+            disabled={busy || otpCode.length !== 6 || expiresLeft === 0}
+          >
+            {busy ? 'Verifying…' : 'Verify & create account'}
+          </button>
+
+          <div className="flex items-center justify-between pt-1 text-[12.5px] text-fg-2">
+            <span>Didn&apos;t receive a code?</span>
+            <button
+              type="button"
+              onClick={onResend}
+              disabled={resendLeft > 0 || resending}
+              className="inline-flex items-center gap-1.5 font-medium text-[#F5BB6C] hover:underline disabled:text-fg-3 disabled:no-underline disabled:cursor-not-allowed"
+            >
+              <RefreshCw size={12.5} className={resending ? 'animate-spin' : ''} />
+              {resendLeft > 0 ? `Resend in ${resendLeft}s` : resending ? 'Sending…' : 'Resend code'}
+            </button>
+          </div>
+        </form>
+      )}
     </AuthShell>
   )
 }

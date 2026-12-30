@@ -25,6 +25,27 @@ def _make_test_client(tmp_path):
     return TestClient(create_app())
 
 
+def _register_with_otp(client: TestClient, name: str, email: str, password: str):
+    req = client.post(
+        "/api/auth/register/request-otp",
+        json={"name": name, "email": email, "password": password},
+    )
+    assert req.status_code == 200, req.text
+    meta = req.json()
+    reg = client.post(
+        "/api/auth/register/verify-otp",
+        json={
+            "name": name,
+            "email": email,
+            "password": password,
+            "otp": meta["dev_otp"],
+            "otp_token": meta["otp_token"],
+        },
+    )
+    assert reg.status_code == 201, reg.text
+    return reg, meta
+
+
 def test_sensitive_files_inside_vendored_dirs_still_blocked():
     assert classify_file("env/.env", 50, 150_000) == (False, "sensitive")
     assert classify_file("build/id_rsa", 500, 150_000) == (False, "sensitive")
@@ -71,11 +92,7 @@ def test_malformed_jwt_sub_returns_401(tmp_path):
 
 def test_whitespace_keys_rejected_with_422(tmp_path):
     client = _make_test_client(tmp_path)
-    reg = client.post(
-        "/api/auth/register",
-        json={"name": "Tester", "email": "ws@example.com", "password": "strongpassword123"},
-    )
-    assert reg.status_code == 201
+    reg, _ = _register_with_otp(client, "Tester", "ws@example.com", "strongpassword123")
     headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
 
     assert client.put("/api/auth/github-token", json={"token": " " * 20}, headers=headers).status_code == 422
@@ -84,11 +101,7 @@ def test_whitespace_keys_rejected_with_422(tmp_path):
 
 def test_snippet_scanner_and_quality_score_recalc(tmp_path):
     client = _make_test_client(tmp_path)
-    reg = client.post(
-        "/api/auth/register",
-        json={"name": "Dev", "email": "dev@example.com", "password": "strongpassword123"},
-    )
-    assert reg.status_code == 201
+    reg, _ = _register_with_otp(client, "Dev", "dev@example.com", "strongpassword123")
     headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
 
     # Python SQLi + hardcoded secret
@@ -154,3 +167,126 @@ def test_snippet_scanner_and_quality_score_recalc(tmp_path):
     db = SessionLocal()
     db.close()
     assert math.isfinite(a_after["quality_score"])
+
+
+def test_registration_otp_enforcement_and_security(tmp_path):
+    client = _make_test_client(tmp_path)
+
+    # 1. Direct register without OTP is blocked when REQUIRE_EMAIL_OTP=true
+    blocked = client.post(
+        "/api/auth/register",
+        json={"name": "Direct", "email": "direct@example.com", "password": "strongpassword123"},
+    )
+    assert blocked.status_code == 400
+
+    # 2. Request OTP & resend cooldown returns 429
+    req = client.post(
+        "/api/auth/register/request-otp",
+        json={"name": "Otp User", "email": "otp@example.com", "password": "strongpassword123"},
+    )
+    assert req.status_code == 200
+    meta = req.json()
+    assert meta["delivery_mode"] == "preview"
+    assert len(meta["dev_otp"]) == 6
+
+    resend = client.post(
+        "/api/auth/register/request-otp",
+        json={"name": "Otp User", "email": "otp@example.com", "password": "strongpassword123"},
+    )
+    assert resend.status_code == 429
+
+    # 3. Mismatched email rejected
+    mismatch = client.post(
+        "/api/auth/register/verify-otp",
+        json={
+            "name": "Otp User",
+            "email": "other@example.com",
+            "password": "strongpassword123",
+            "otp": meta["dev_otp"],
+            "otp_token": meta["otp_token"],
+        },
+    )
+    assert mismatch.status_code == 400
+
+    # 4. Valid OTP creates verified user; replaying same token fails with 400
+    ok = client.post(
+        "/api/auth/register/verify-otp",
+        json={
+            "name": "Otp User",
+            "email": "otp@example.com",
+            "password": "strongpassword123",
+            "otp": meta["dev_otp"],
+            "otp_token": meta["otp_token"],
+        },
+    )
+    assert ok.status_code == 201
+    assert ok.json()["user"]["email_verified"] is True
+
+    replay = client.post(
+        "/api/auth/register/verify-otp",
+        json={
+            "name": "Otp User",
+            "email": "otp@example.com",
+            "password": "strongpassword123",
+            "otp": meta["dev_otp"],
+            "otp_token": meta["otp_token"],
+        },
+    )
+    assert replay.status_code == 400
+
+    # 5. Duplicate email on request-otp returns 409
+    dup = client.post(
+        "/api/auth/register/request-otp",
+        json={"name": "Otp User", "email": "otp@example.com", "password": "strongpassword123"},
+    )
+    assert dup.status_code == 409
+
+
+def test_registration_otp_locks_out_after_max_attempts(tmp_path):
+    client = _make_test_client(tmp_path)
+    req = client.post(
+        "/api/auth/register/request-otp",
+        json={"name": "Lock Test", "email": "lock@example.com", "password": "strongpassword123"},
+    )
+    assert req.status_code == 200
+    meta = req.json()
+    wrong_otp = "000000" if meta["dev_otp"] != "000000" else "999999"
+
+    for attempt in range(4):
+        r = client.post(
+            "/api/auth/register/verify-otp",
+            json={
+                "name": "Lock Test",
+                "email": "lock@example.com",
+                "password": "strongpassword123",
+                "otp": wrong_otp,
+                "otp_token": meta["otp_token"],
+            },
+        )
+        assert r.status_code == 400, f"attempt {attempt + 1}: {r.status_code} {r.text}"
+
+    # 5th wrong attempt triggers 429 lockout
+    locked = client.post(
+        "/api/auth/register/verify-otp",
+        json={
+            "name": "Lock Test",
+            "email": "lock@example.com",
+            "password": "strongpassword123",
+            "otp": wrong_otp,
+            "otp_token": meta["otp_token"],
+        },
+    )
+    assert locked.status_code == 429
+
+    # Even the correct OTP is now rejected because the challenge is locked
+    after_lock = client.post(
+        "/api/auth/register/verify-otp",
+        json={
+            "name": "Lock Test",
+            "email": "lock@example.com",
+            "password": "strongpassword123",
+            "otp": meta["dev_otp"],
+            "otp_token": meta["otp_token"],
+        },
+    )
+    assert after_lock.status_code == 429

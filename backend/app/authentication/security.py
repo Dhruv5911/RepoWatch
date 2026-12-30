@@ -1,6 +1,7 @@
 """Password hashing, JWT handling and encryption of stored GitHub tokens."""
 import base64
 import hashlib
+import hmac
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -48,6 +49,43 @@ def decode_access_token(token: str) -> dict:
     payload = jwt.decode(token, get_settings().secret_key, algorithms=[ALGORITHM])
     if payload.get("type") != "access" or "sub" not in payload:
         raise jwt.InvalidTokenError("Wrong token type")
+    return payload
+
+
+# ---------- registration OTP ----------
+def hash_otp(jti: str, email: str, otp: str) -> str:
+    msg = f"{jti}:{email.lower().strip()}:{otp.strip()}".encode()
+    return hmac.new(get_settings().secret_key.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def verify_otp_hash(jti: str, email: str, otp: str, expected_hash: str) -> bool:
+    computed = hash_otp(jti, email, otp)
+    return hmac.compare_digest(computed, expected_hash)
+
+
+def create_otp_token(jti: str, email: str, otp_hash: str, expires_minutes: int) -> tuple[str, datetime]:
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=expires_minutes)
+    payload = {
+        "type": "reg_otp",
+        "jti": jti,
+        "email": email.lower().strip(),
+        "otp_hash": otp_hash,
+        "iat": now,
+        "exp": expires_at,
+    }
+    token = jwt.encode(payload, get_settings().secret_key, algorithm=ALGORITHM)
+    return token, expires_at
+
+
+def decode_otp_token(token: str) -> dict:
+    """Raises jwt.PyJWTError on invalid/expired OTP challenge tokens."""
+    payload = jwt.decode(token, get_settings().secret_key, algorithms=[ALGORITHM])
+    if payload.get("type") != "reg_otp":
+        raise jwt.InvalidTokenError("Wrong token type")
+    for key in ("jti", "email", "otp_hash"):
+        if not payload.get(key):
+            raise jwt.InvalidTokenError(f"Missing OTP token field: {key}")
     return payload
 
 

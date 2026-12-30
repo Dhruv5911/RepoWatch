@@ -34,6 +34,20 @@ class Settings(BaseSettings):
     # Fernet key for encrypting stored GitHub tokens. Derived from secret_key if empty.
     encryption_key: str = ""
 
+    # Email OTP verification for new account registration
+    require_email_otp: bool = True
+    otp_expire_minutes: int = 10
+    otp_resend_cooldown_seconds: int = 30
+    otp_max_attempts: int = 5
+    otp_allow_dev_preview: bool = True
+    resend_api_key: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    email_from: str = "RepoWatch <noreply@repowatch.dev>"
+
     # AI
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash"
@@ -58,6 +72,13 @@ class Settings(BaseSettings):
     @property
     def ai_enabled(self) -> bool:
         return bool(self.gemini_api_key.strip())
+
+    @property
+    def email_delivery_configured(self) -> bool:
+        return bool(
+            self.resend_api_key.strip()
+            or (self.smtp_host.strip() and self.smtp_user.strip() and self.smtp_password.strip())
+        )
 
     @property
     def cors_origin_list(self) -> list[str]:

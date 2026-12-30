@@ -9,6 +9,8 @@ const data = (p) => p.then((r) => r.data)
 export const getHealth = () => data(client.get('/health'))
 
 // Auth
+export const requestRegisterOtp = (body) => data(client.post('/auth/register/request-otp', body))
+export const verifyRegisterOtp = (body) => data(client.post('/auth/register/verify-otp', body))
 export const register = (body) => data(client.post('/auth/register', body))
 export const login = (body) => data(client.post('/auth/login', body))
 export const logout = () => data(client.post('/auth/logout'))

@@ -4,19 +4,62 @@ from sqlalchemy.orm import Session
 
 from app.authentication.dependencies import get_current_user, get_token_payload, revoke
 from app.authentication.security import encrypt_secret
-from app.authentication.service import authenticate, register_user, token_response, user_out
+from app.authentication.service import (
+    authenticate,
+    register_user,
+    request_registration_otp,
+    token_response,
+    user_out,
+    verify_registration_otp_and_register,
+)
+from app.core.config import get_settings
 from app.core.rate_limit import auth_limiter
 from app.database.models import User
 from app.database.session import get_db
 from app.github.client import GitHubClient
-from app.schemas import GeminiKeyRequest, GitHubTokenRequest, LoginRequest, RegisterRequest, TokenResponse, UserOut
+from app.schemas import (
+    GeminiKeyRequest,
+    GitHubTokenRequest,
+    LoginRequest,
+    RegisterOTPResponse,
+    RegisterRequest,
+    TokenResponse,
+    UserOut,
+    VerifyRegisterOTPRequest,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post("/register/request-otp", response_model=RegisterOTPResponse,
+             dependencies=[Depends(auth_limiter)])
+def register_request_otp(body: RegisterRequest, db: Session = Depends(get_db)):
+    return request_registration_otp(db, body.name, body.email, body.password)
+
+
+@router.post("/register/verify-otp", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(auth_limiter)])
+def register_verify_otp(body: VerifyRegisterOTPRequest, db: Session = Depends(get_db)):
+    user = verify_registration_otp_and_register(
+        db, body.name, body.email, body.password, body.otp, body.otp_token
+    )
+    return token_response(user)
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(auth_limiter)])
 def register(body: RegisterRequest, db: Session = Depends(get_db)):
+    settings = get_settings()
+    if settings.require_email_otp:
+        if body.otp and body.otp_token:
+            user = verify_registration_otp_and_register(
+                db, body.name, body.email, body.password, body.otp, body.otp_token
+            )
+            return token_response(user)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email OTP verification is required to create an account. Request a verification code first.",
+        )
     user = register_user(db, body.name, body.email, body.password)
     return token_response(user)
 

@@ -36,14 +36,28 @@ def test_health_and_auth_and_demo_flow():
         assert h.status_code == 200
         assert h.json()["status"] == "ok"
         assert "fallback_model" in h.json()
+        assert h.json()["otp_required"] is True
 
-        # Register
-        reg = client.post("/api/auth/register", json={
+        # Register via 2-step email OTP verification
+        otp_req = client.post("/api/auth/register/request-otp", json={
             "name": "Ada Lovelace",
             "email": "ada@example.com",
             "password": "securepassword123",
         })
+        assert otp_req.status_code == 200
+        otp_body = otp_req.json()
+        assert otp_body["delivery_mode"] == "preview"
+        assert len(otp_body["dev_otp"]) == 6
+
+        reg = client.post("/api/auth/register/verify-otp", json={
+            "name": "Ada Lovelace",
+            "email": "ada@example.com",
+            "password": "securepassword123",
+            "otp": otp_body["dev_otp"],
+            "otp_token": otp_body["otp_token"],
+        })
         assert reg.status_code == 201
+        assert reg.json()["user"]["email_verified"] is True
         token = reg.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 

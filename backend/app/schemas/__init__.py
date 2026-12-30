@@ -24,6 +24,8 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    otp: str | None = Field(default=None, min_length=6, max_length=6)
+    otp_token: str | None = Field(default=None, min_length=10, max_length=2048)
 
     @field_validator("name")
     @classmethod
@@ -32,6 +34,29 @@ class RegisterRequest(BaseModel):
         if not v:
             raise ValueError("Name cannot be blank")
         return v
+
+
+class RegisterOTPResponse(BaseModel):
+    otp_token: str
+    email: str
+    expires_in: int
+    resend_in: int
+    delivery_mode: Literal["email", "preview"]
+    dev_otp: str | None = None
+    message: str
+
+
+class VerifyRegisterOTPRequest(RegisterRequest):
+    otp: str = Field(min_length=6, max_length=6)
+    otp_token: str = Field(min_length=10, max_length=2048)
+
+    @field_validator("otp")
+    @classmethod
+    def validate_otp_digits(cls, v: str) -> str:
+        s = v.strip()
+        if len(s) != 6 or not s.isascii() or not s.isdigit():
+            raise ValueError("Verification code must be 6 digits")
+        return s
 
 
 class LoginRequest(BaseModel):
@@ -46,6 +71,7 @@ class UserOut(ORMModel):
     created_at: datetime
     has_github_token: bool = False
     has_gemini_key: bool = False
+    email_verified: bool = False
 
 
 class TokenResponse(BaseModel):
