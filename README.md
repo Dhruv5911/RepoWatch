@@ -57,6 +57,22 @@ docker compose up --build
 
 See [docs/API.md](docs/API.md) for the complete REST API specification, enumerations, and request/response schemas.
 
+## Email OTP Registration
+
+New account sign-up uses a 2-step **6-digit Email OTP** flow (`POST /api/auth/register/request-otp` → `POST /api/auth/register/verify-otp`) with 10-minute expiry, 30-second resend cooldown, single-use replay protection, and 5-attempt lockout.
+
+Configure either provider in `backend/.env` or Vercel Environment Variables:
+- **Resend API:** `RESEND_API_KEY`, `EMAIL_FROM`, `OTP_ALLOW_DEV_PREVIEW=false`
+- **SMTP (e.g. Gmail App Password):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM`, `OTP_ALLOW_DEV_PREVIEW=false`
+
+If neither provider is configured and `OTP_ALLOW_DEV_PREVIEW=true`, the registration screen shows a clearly labelled **Preview OTP Mode** code for local testing.
+
+## Deploying on Vercel
+
+[vercel.json](vercel.json) configures **Vercel Services (Beta)** so both the Vite React frontend (`/*`) and FastAPI backend (`/api/*`) deploy together under one URL with anti-framing security headers.
+
+Set `ENVIRONMENT=production` and a random 32+ char `SECRET_KEY` in Vercel Project Environment Variables. Attach a **Neon Postgres** database in Vercel Storage (`POSTGRES_URL` is auto-detected) for persistent storage across serverless cold starts.
+
 ## Author & License
 
 - **Author:** Dhruv Saldi ([@Dhruv5911](https://github.com/Dhruv5911))
