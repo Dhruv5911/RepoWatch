@@ -3,7 +3,8 @@
 Base URL: `/api` (dev: `http://localhost:8000/api`, proxied by Vite / nginx at the same path).
 Interactive OpenAPI docs are served by FastAPI at `/docs` (Swagger UI) and `/redoc`.
 
-All endpoints except `/health`, `/auth/register` and `/auth/login` require
+All endpoints except `/health`, `/auth/register`, `/auth/register/request-otp`,
+`/auth/register/verify-otp` and `/auth/login` require
 `Authorization: Bearer <JWT>`.
 
 Errors always have the shape:
@@ -33,14 +34,39 @@ Rate-limited requests return `429` with `detail` and a `Retry-After` header.
 ### `GET /health`
 ```json
 { "status": "ok", "version": "1.0.0", "ai_enabled": true, "model": "gemini-3.5-flash",
-  "semgrep_available": false, "langgraph_available": true, "database": "postgresql" }
+  "fallback_model": "gemini-3.5-flash-lite", "semgrep_available": false,
+  "langgraph_available": true, "database": "postgresql",
+  "otp_required": true, "email_delivery_configured": false,
+  "author": "Dhruv Saldi (@Dhruv5911)",
+  "canonical_url": "https://repowatch-alpha.vercel.app" }
 ```
 
 ## Authentication
 
-### `POST /auth/register`
+### `POST /auth/register/request-otp`
 Body `{ "name": "Ada", "email": "ada@example.com", "password": "min 8 chars" }`
+→ `200` `RegisterOTPResponse` (10-minute code expiry, 30s resend cooldown)
+
+```json
+// RegisterOTPResponse
+{ "otp_token": "signed-jwt", "email": "ada@example.com", "expires_in": 600,
+  "resend_in": 30, "delivery_mode": "email | preview", "dev_otp": null,
+  "message": "Verification code sent to ada@example.com." }
+```
+When no email provider (`RESEND_API_KEY` or SMTP) is configured and
+`OTP_ALLOW_DEV_PREVIEW=true`, `delivery_mode` is `"preview"` and `dev_otp` carries
+the 6-digit code for local/demo testing.
+
+### `POST /auth/register/verify-otp`
+Body `{ "name": "Ada", "email": "ada@example.com", "password": "min 8 chars", "otp": "123456", "otp_token": "signed-jwt" }`
+→ `201` `TokenResponse` (creates the account with `email_verified: true`; single-use token, locked out with `429` after 5 wrong attempts)
+
+### `POST /auth/register`
+Body `{ "name": "Ada", "email": "ada@example.com", "password": "min 8 chars", "otp": "123456", "otp_token": "signed-jwt" }`
 → `201` `TokenResponse`
+
+When `REQUIRE_EMAIL_OTP=true` (default), requests without a verified `otp` and
+`otp_token` are rejected with `400`.
 
 ### `POST /auth/login`
 Body `{ "email": "...", "password": "..." }` → `200` `TokenResponse`
@@ -50,7 +76,7 @@ Body `{ "email": "...", "password": "..." }` → `200` `TokenResponse`
 { "access_token": "jwt", "token_type": "bearer", "expires_in": 86400, "user": User }
 // User
 { "id": 1, "name": "Ada", "email": "ada@example.com", "created_at": "ISO8601",
-  "has_github_token": false, "has_gemini_key": false }
+  "has_github_token": false, "has_gemini_key": false, "email_verified": true }
 ```
 
 ### `POST /auth/logout` → `204` (revokes the current token server-side)
