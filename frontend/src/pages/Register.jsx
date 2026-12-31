@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Mail, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Mail, RefreshCw, ShieldCheck } from 'lucide-react'
 import AuthShell from '../layouts/AuthShell'
 import { useAuth } from '../context/AuthContext'
 import { requestRegisterOtp } from '../api'
 import { errorMessage } from '../api/client'
 import { InlineError } from '../components/EmptyState'
 
-function Field({ id, label, error, hint, ...props }) {
+function Field({ id, label, error, hint, rightSlot, className = '', ...props }) {
   return (
     <div>
       <label className="label" htmlFor={id}>
         {label}
       </label>
-      <input id={id} className={`input ${error ? '!border-bad/60' : ''}`} {...props} />
+      <div className="relative">
+        <input
+          id={id}
+          className={`input ${rightSlot ? 'pr-10' : ''} ${error ? '!border-bad/60' : ''} ${className}`}
+          {...props}
+        />
+        {rightSlot}
+      </div>
       {error ? (
         <p className="mt-1 text-[12px] text-[#ff9c9f]">{error}</p>
       ) : (
@@ -21,6 +28,17 @@ function Field({ id, label, error, hint, ...props }) {
       )}
     </div>
   )
+}
+
+function passwordStrength(pw) {
+  let score = 0
+  if (pw.length >= 8) score += 1
+  if (pw.length >= 12) score += 1
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score += 1
+  if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1
+  const labels = ['Weak', 'Weak', 'Fair', 'Good', 'Strong']
+  const colors = ['bg-bad', 'bg-bad', 'bg-warn', 'bg-[#F5BB6C]', 'bg-ok']
+  return { score, label: labels[score], color: colors[score] }
 }
 
 function formatCountdown(seconds) {
@@ -36,6 +54,8 @@ export default function Register() {
 
   const [step, setStep] = useState('details') // 'details' | 'verify'
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' })
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -231,24 +251,64 @@ export default function Register() {
             error={errors.email}
             placeholder="you@example.com"
           />
-          <Field
-            id="password"
-            label="Password"
-            type="password"
-            autoComplete="new-password"
-            value={form.password}
-            onChange={set('password')}
-            error={errors.password}
-            hint="At least 8 characters"
-          />
+          <div>
+            <Field
+              id="password"
+              label="Password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={form.password}
+              onChange={set('password')}
+              error={errors.password}
+              hint={form.password ? undefined : 'At least 8 characters'}
+              rightSlot={
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-fg-3 hover:text-fg transition-colors"
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              }
+            />
+            {form.password.length > 0 && (() => {
+              const s = passwordStrength(form.password)
+              return (
+                <div className="mt-2 space-y-1">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[1, 2, 3, 4].map((idx) => (
+                      <div
+                        key={idx}
+                        className={`h-1 rounded-full transition-colors ${idx <= s.score ? s.color : 'bg-white/[0.08]'}`}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-[11.5px] text-fg-3">
+                    Password strength: <span className="text-fg-2 font-medium">{s.label}</span>
+                  </p>
+                </div>
+              )
+            })()}
+          </div>
           <Field
             id="confirm"
             label="Confirm password"
-            type="password"
+            type={showConfirm ? 'text' : 'password'}
             autoComplete="new-password"
             value={form.confirm}
             onChange={set('confirm')}
             error={errors.confirm}
+            rightSlot={
+              <button
+                type="button"
+                onClick={() => setShowConfirm((v) => !v)}
+                aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-fg-3 hover:text-fg transition-colors"
+              >
+                {showConfirm ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            }
           />
           <div className="flex items-start gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-[12px] text-fg-2">
             <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[#F5BB6C]" />
