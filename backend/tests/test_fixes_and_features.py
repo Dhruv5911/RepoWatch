@@ -290,3 +290,96 @@ def test_registration_otp_locks_out_after_max_attempts(tmp_path):
         },
     )
     assert after_lock.status_code == 429
+
+
+def test_mailer_escapes_html_in_recipient_name():
+    from app.authentication.mailer import _build_email_bodies
+
+    subject, text_body, html_body = _build_email_bodies("<script>alert(1)</script>", "123456", 10)
+    assert "123456" in subject
+    assert "123456" in text_body
+    assert "123456" in html_body
+    assert "<script>" not in html_body
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_body
+
+
+def test_mailer_resend_and_smtp_and_disabled_preview(monkeypatch):
+    import smtplib
+    from types import SimpleNamespace
+    import httpx
+    from fastapi import HTTPException
+    from app.authentication.mailer import send_registration_otp
+
+    get_settings.cache_clear()
+    try:
+        # 1. Resend provider
+        monkeypatch.setenv("RESEND_API_KEY", "re_test_key_1234567890")
+        monkeypatch.setenv("SMTP_HOST", "")
+        monkeypatch.setenv("SMTP_USER", "")
+        monkeypatch.setenv("SMTP_PASSWORD", "")
+        get_settings.cache_clear()
+
+        captured = {}
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            captured["url"] = url
+            captured["json"] = json
+            return SimpleNamespace(status_code=200, text='{"id":"em_1"}')
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        mode, dev_otp = send_registration_otp("user@example.com", "User", "654321", 10)
+        assert (mode, dev_otp) == ("email", None)
+        assert captured["url"] == "https://api.resend.com/emails"
+        assert captured["json"]["to"] == ["user@example.com"]
+
+        # 2. SMTP provider
+        monkeypatch.setenv("RESEND_API_KEY", "")
+        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+        monkeypatch.setenv("SMTP_PORT", "587")
+        monkeypatch.setenv("SMTP_USER", "bot@example.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "app-password")
+        monkeypatch.setenv("SMTP_USE_TLS", "true")
+        get_settings.cache_clear()
+
+        calls = []
+
+        class FakeSMTP:
+            def __init__(self, host, port, timeout=None):
+                calls.append(("init", host, port))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def starttls(self):
+                calls.append(("starttls",))
+
+            def login(self, user, password):
+                calls.append(("login", user))
+
+            def send_message(self, msg):
+                calls.append(("send", msg["To"]))
+
+        monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+        mode, dev_otp = send_registration_otp("smtp@example.com", "User", "112233", 10)
+        assert (mode, dev_otp) == ("email", None)
+        assert ("starttls",) in calls
+        assert ("login", "bot@example.com") in calls
+        assert ("send", "smtp@example.com") in calls
+
+        # 3. Preview disabled with no provider -> 503
+        monkeypatch.setenv("SMTP_HOST", "")
+        monkeypatch.setenv("SMTP_USER", "")
+        monkeypatch.setenv("SMTP_PASSWORD", "")
+        monkeypatch.setenv("OTP_ALLOW_DEV_PREVIEW", "false")
+        get_settings.cache_clear()
+
+        try:
+            send_registration_otp("no@example.com", "User", "445566", 10)
+            raise AssertionError("Expected HTTPException(503)")
+        except HTTPException as exc:
+            assert exc.status_code == 503
+    finally:
+        get_settings.cache_clear()
