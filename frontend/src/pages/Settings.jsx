@@ -112,7 +112,14 @@ export default function Settings() {
           </div>
           <div>
             <dt className="text-fg-3 text-[12px]">Email</dt>
-            <dd className="text-fg font-medium mt-0.5">{user?.email || '—'}</dd>
+            <dd className="text-fg font-medium mt-0.5 flex flex-wrap items-center gap-2">
+              <span>{user?.email || '—'}</span>
+              {user?.email_verified && (
+                <span className="tag border-ok/30 bg-ok/10 text-ok text-[11px]">
+                  <CheckCircle2 size={11} /> Verified
+                </span>
+              )}
+            </dd>
           </div>
           <div>
             <dt className="text-fg-3 text-[12px]">Member since</dt>
@@ -280,6 +287,16 @@ export default function Settings() {
             <div>
               <dt className="text-fg-3 text-[12px]">Semgrep</dt>
               <dd className="text-fg mt-0.5">{health.semgrep_available ? 'Available' : 'Unavailable'}</dd>
+            </div>
+            <div>
+              <dt className="text-fg-3 text-[12px]">Email OTP</dt>
+              <dd className="text-fg mt-0.5">
+                {health.otp_required
+                  ? health.email_delivery_configured
+                    ? 'Required (Email)'
+                    : 'Required (Preview)'
+                  : 'Disabled'}
+              </dd>
             </div>
           </dl>
         )}
