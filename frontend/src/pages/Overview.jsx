@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Activity, AlertOctagon, ArrowUpRight, Bot, Bug, FileText, FlaskConical, FolderGit2, Gauge, GitBranch, LayoutGrid, List, Plus, ShieldAlert } from 'lucide-react'
+import { Activity, AlertOctagon, ArrowUpRight, Bot, Bug, Code2, FileText, FlaskConical, FolderGit2, Gauge, GitBranch, LayoutGrid, List, Plus, ShieldAlert } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import StatCard from '../components/StatCard'
 import { ModeBadge, StatusBadge } from '../components/Badges'
@@ -76,9 +76,14 @@ export default function Overview() {
       title="Overview"
       description="Findings across the latest completed analysis of each repository"
       actions={
-        <Link to="/app/analyze" className="btn btn-primary">
-          <Plus size={15} /> New analysis
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link to="/app/quick-scan" className="btn btn-secondary">
+            <Code2 size={15} /> Quick scan
+          </Link>
+          <Link to="/app/analyze" className="btn btn-primary">
+            <Plus size={15} /> New analysis
+          </Link>
+        </div>
       }
     />
   )
