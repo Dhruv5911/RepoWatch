@@ -66,6 +66,24 @@ export default function SecurityReports() {
     downloadBlob(rows.join('\n'), 'repowatch-security-report.csv', 'text/csv;charset=utf-8')
   }
 
+  const exportMarkdown = () => {
+    const lines = [
+      '# RepoWatch Security Report',
+      '',
+      `Total findings: **${filtered.length}**`,
+      '',
+      '| Severity | Finding | Repository | Location | CWE | Status |',
+      '| --- | --- | --- | --- | --- | --- |',
+      ...filtered.map((i) => {
+        const loc = i.line_number ? `${i.file_path}:${i.line_number}` : i.file_path
+        const safe = (v) => String(v ?? '—').replace(/\|/g, '\\|')
+        return `| ${safe(i.severity.toUpperCase())} | ${safe(i.title)} | ${safe(i.repository_name)} | \`${safe(loc)}\` | ${safe(i.cwe)} | ${safe(i.verification_status)} |`
+      }),
+      '',
+    ]
+    downloadBlob(lines.join('\n'), 'repowatch-security-report.md', 'text/markdown;charset=utf-8')
+  }
+
   const repoCounts = useMemo(() => {
     const map = new Map()
     for (const i of filtered) {
@@ -106,6 +124,9 @@ export default function SecurityReports() {
                 ]}
               />
             )}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={exportMarkdown}>
+              <Download size={13} strokeWidth={1.5} /> Export MD
+            </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv}>
               <Download size={13} strokeWidth={1.5} /> Export CSV
             </button>
