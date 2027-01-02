@@ -43,8 +43,20 @@ class RateLimiter:
             self._hits.clear()
 
     async def __call__(self, request: Request) -> None:
-        client = request.client.host if request.client else "unknown"
-        self.check(f"{client}")
+        self.check(_client_ip(request))
+
+
+def _client_ip(request: Request) -> str:
+    """Resolve client IP behind reverse proxies (Vercel/Nginx) with safe fallback."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        first = forwarded.split(",", 1)[0].strip()
+        if first:
+            return first
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+    return request.client.host if request.client else "unknown"
 
 
 # Shared limiters used as FastAPI dependencies.
