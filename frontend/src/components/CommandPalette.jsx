@@ -126,8 +126,8 @@ export default function CommandPalette({ open, onClose }) {
     setError('')
   }, [query])
 
-  const stateRef = useRef({ allItems, activeIdx, busy, onClose, navigate })
-  stateRef.current = { allItems, activeIdx, busy, onClose, navigate }
+  const stateRef = useRef({ allItems, activeIdx, busy, query, onClose, navigate })
+  stateRef.current = { allItems, activeIdx, busy, query, onClose, navigate }
 
   const runItem = (item) => {
     if (!item || stateRef.current.busy) return
@@ -142,11 +142,15 @@ export default function CommandPalette({ open, onClose }) {
   useEffect(() => {
     if (!open) return
     const onKey = (e) => {
-      const { allItems: items, activeIdx: idx, onClose: close } = stateRef.current
+      const { allItems: items, activeIdx: idx, query: currentQuery, onClose: close } = stateRef.current
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        close()
+        if (currentQuery) {
+          setQuery('')
+        } else {
+          close()
+        }
       } else if (e.key === 'ArrowDown') {
         e.preventDefault()
         setActiveIdx((i) => (items.length ? (i + 1) % items.length : 0))
