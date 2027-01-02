@@ -88,6 +88,43 @@ async def handler(url, archive_path):
     assert "Unreachable code" in titles
 
 
+def test_patterns_detect_openai_anthropic_and_resend_keys():
+    # Assemble dummy keys dynamically so static scanners do not flag this test file.
+    openai_key = "sk-" + "proj-" + ("A1b2C3d4" * 5)
+    anthropic_key = "sk-ant-" + "api03-" + ("X9y8Z7w6" * 6)
+    resend_key = "re_" + ("kLmN0123" * 4)
+
+    code = (
+        f'OPENAI_KEY = "{openai_key}"\n'
+        f'ANTHROPIC_KEY = "{anthropic_key}"\n'
+        f'RESEND_KEY = "{resend_key}"\n'
+    )
+    src = SourceFile(path="config/keys.js", language="JavaScript", content=code)
+    titles = [f.title for f in analyze_patterns(src)]
+    assert "OpenAI API key committed" in titles
+    assert "Anthropic API key committed" in titles
+    assert "Resend API key committed" in titles
+    # Ensure Anthropic key is not double-counted as an OpenAI key
+    assert titles.count("OpenAI API key committed") == 1
+
+
+def test_rate_limiter_extracts_proxy_client_ip():
+    from types import SimpleNamespace
+    from app.core.rate_limit import _client_ip
+
+    req_xff = SimpleNamespace(headers={"x-forwarded-for": "203.0.113.5, 10.0.0.1"}, client=SimpleNamespace(host="127.0.0.1"))
+    assert _client_ip(req_xff) == "203.0.113.5"
+
+    req_real = SimpleNamespace(headers={"x-real-ip": "198.51.100.7"}, client=SimpleNamespace(host="127.0.0.1"))
+    assert _client_ip(req_real) == "198.51.100.7"
+
+    req_direct = SimpleNamespace(headers={}, client=SimpleNamespace(host="127.0.0.1"))
+    assert _client_ip(req_direct) == "127.0.0.1"
+
+    req_none = SimpleNamespace(headers={}, client=None)
+    assert _client_ip(req_none) == "unknown"
+
+
 def test_js_and_docker_new_patterns():
     js_src = SourceFile(
         path="src/auth.js",
